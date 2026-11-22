@@ -79,8 +79,8 @@ export default function ActiveRideScreen({ navigation, route }) {
   const mapRef = useRef(null);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
   const driver = user.role === 'driver', home = driver ? 'Driver' : 'Home';
-  // Where a finished trip leads: the passenger back to booking, the driver to work.
-  const next = driver ? 'Driver' : 'Passenger';
+  // Where a finished trip leads: the passenger back home, the driver to work.
+  const next = driver ? 'Driver' : 'Home';
   // This phone's own fixes carry its clock; the other side's come through the
   // server stamped on the server's clock.
   const serverNow = now + serverOffset;
@@ -169,11 +169,12 @@ export default function ActiveRideScreen({ navigation, route }) {
   // No countdown once the driver is waiting at the pickup.
   const eta = ride?.status === 'arrived' ? null : leg?.route?.durationLabel ?? null;
 
-  // Booking starts afresh, with Home behind it: the old booking, searching and
-  // ride screens close, even for a ride restored after the app restarted.
+  // A passenger lands on Home with nothing behind it: the old booking,
+  // searching and ride screens close, even for a ride restored after the app
+  // restarted.
   const finish = (screen) => {
     dismissRide();
-    if (screen === 'Passenger') navigation.reset({ index: 1, routes: [{ name: 'Home' }, { name: 'Passenger' }] });
+    if (screen === 'Home') navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
     else navigation.navigate(screen);
   };
   const person = driver ? ride?.passenger : ride?.driver;
@@ -244,7 +245,7 @@ export default function ActiveRideScreen({ navigation, route }) {
           </View>}
           {/* Once a ride with a driver ends, completed or cancelled by anyone, the
               passenger rates the driver and the driver can report the passenger. */}
-          {/* Once the rating is sent the trip is over: back to booking. */}
+          {/* Once the rating is sent the trip is over: back home. */}
           {!driver && ride?.ratable && !ratingSkipped && <RatingPrompt ride={ride} asDriver={false} onSkip={() => setRatingSkipped(true)}
             onRated={() => finish(next)} style={styles.rating} />}
           {driver && <ReportPrompt ride={ride} style={styles.rating} />}

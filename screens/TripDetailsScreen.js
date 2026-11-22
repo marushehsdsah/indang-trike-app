@@ -8,8 +8,9 @@ import KeyboardAwareScrollView from '../components/ui/KeyboardAwareScrollView';
 import RouteMap from '../components/RouteMap';
 import TripStops from '../components/TripStops';
 import Plate from '../components/Plate';
-import { PersonRow } from '../components/RideDetails';
-import RatingPrompt, { Stars } from '../components/RatingPrompt';
+import UserAvatar from '../components/UserAvatar';
+import { userName } from '../utils/rideState';
+import RatingPrompt, { RatingBadge, Stars } from '../components/RatingPrompt';
 import ReportPrompt from '../components/ReportPrompt';
 import useAccountHistory from '../hooks/useAccountHistory';
 import { useApp } from '../context/AppContext';
@@ -43,6 +44,8 @@ export default function TripDetailsScreen({ navigation, route }) {
   const dropoff = ride.trip.dropoff?.coordinate ? ride.trip.dropoff : null;
   // Drivers see only the trip, not who the passenger was.
   const other = driver ? null : ride.driver;
+  // The stars this passenger gave the driver, shown in the driver card.
+  const myRating = !driver && ride.ratable ? ride.myRating : null;
   const times = [
     [t('trip.booked'), when(ride.createdAt)],
     completed ? [t('trip.completedAt'), when(ride.completedAt)] : [t('trip.cancelledAt'), when(ride.cancelledAt)],
@@ -75,15 +78,31 @@ export default function TripDetailsScreen({ navigation, route }) {
         {completed && ride.fareDetails ? <Text style={[TYPE.caption, styles.fareSummary]}>{fareSummary(t, ride.fareDetails)}</Text> : null}
       </Card>
 
+      {/* The driver: who they are and their average on the left, their plate
+          on the right, and below a line, the stars this passenger gave them. */}
       {other && <Card style={styles.card}>
         <Text style={[TYPE.captionStrong, styles.label]}>{t('trip.yourDriver')}</Text>
-        <PersonRow person={other} />
-        {other.plate ? <Plate plate={other.plate} toda={other.toda} size="sm" style={styles.plate} /> : null}
+        <View style={styles.driverRow}>
+          <UserAvatar person={other} size={52} />
+          <View style={styles.driverText}>
+            <Text style={TYPE.subheading} numberOfLines={1}>{userName(other)}</Text>
+            {other.rating && <RatingBadge rating={other.rating} style={styles.driverBadge} />}
+          </View>
+          {other.plate ? <Plate plate={other.plate} toda={other.toda} size="sm" /> : null}
+        </View>
+        {myRating && <>
+          <Divider style={styles.divider} />
+          <View style={styles.ratedRow}>
+            <Text style={[TYPE.label, styles.ratedLabel]}>{t('trip.yourRating')}</Text>
+            <Stars value={myRating.stars} size={22} />
+          </View>
+          {myRating.comment ? <Text style={[TYPE.body, styles.comment]}>“{myRating.comment}”</Text> : null}
+        </>}
       </Card>}
 
       {/* A passenger rates the driver once the trip ends; a driver reports the passenger instead. */}
       {!driver && ride.ratable && (ride.myRating
-        ? <Card style={styles.card}>
+        ? !other && <Card style={styles.card}>
           <Text style={[TYPE.captionStrong, styles.label]}>{t('trip.yourRating')}</Text>
           <Stars value={ride.myRating.stars} size={20} />
           {ride.myRating.comment ? <Text style={[TYPE.body, styles.note]}>{ride.myRating.comment}</Text> : null}
@@ -110,5 +129,10 @@ const styles = StyleSheet.create({
   fareRow: { flexDirection: 'row', alignItems: 'center' },
   fareSummary: { marginTop: SPACE.xs },
   label: { color: COLORS.inkSecondary, marginBottom: SPACE.sm },
-  plate: { marginTop: SPACE.md, alignSelf: 'flex-start' },
+  driverRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE.md },
+  driverText: { flex: 1, alignItems: 'flex-start' },
+  driverBadge: { marginTop: SPACE.xs },
+  ratedRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  ratedLabel: { color: COLORS.inkSecondary },
+  comment: { marginTop: SPACE.sm, color: COLORS.inkSecondary, fontStyle: 'italic' },
 });

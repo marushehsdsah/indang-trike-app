@@ -12,7 +12,7 @@ import { BleedScreen } from '../components/ui/Screen';
 import Button from '../components/ui/Button';
 import IconButton from '../components/ui/IconButton';
 import Snackbar from '../components/ui/Snackbar';
-import { Chip, Divider, Money, SegmentedControl } from '../components/ui/Surfaces';
+import { Chip, Money, SegmentedControl } from '../components/ui/Surfaces';
 import useCurrentPickup from '../hooks/useCurrentPickup';
 import useAccountHistory from '../hooks/useAccountHistory';
 import useMapStatus from '../hooks/useMapStatus';
@@ -92,8 +92,8 @@ function Stepper({ value, onChange, min, max, icon, label, fewerLabel, moreLabel
 }
 
 // The passenger's home is the booking map: "Where to?" over the map, then the
-// route and fare on one card, then the yellow Book button. Search opens over
-// the whole screen; setting a stop on the map uses a tap.
+// route and fare on one card, then the yellow Book button. Search drops down
+// from the stops card at the top; setting a stop on the map uses a tap.
 export default function PassengerScreen({ navigation, route: screenRoute }) {
   const params = screenRoute?.params;
   const { user, bookRide, ride, config, connected, online } = useApp();
@@ -360,25 +360,49 @@ export default function PassengerScreen({ navigation, route: screenRoute }) {
           )}
         </RouteMap>
 
+        {/* While searching, a tap anywhere off the card closes the search, as the back button does. */}
+        {selecting && (
+          <Pressable style={StyleSheet.absoluteFill} onPress={closeSearch}
+            accessibilityRole="button" accessibilityLabel={t('search.close')} />
+        )}
+
         <MapTop>
-          {stage === 'trip' || stage === 'pick' ? (
-            <View style={styles.tripTop} onLayout={({ nativeEvent }) => setTopHeight(Math.round(nativeEvent.layout.y + nativeEvent.layout.height))}>
-              <IconButton icon="arrow-left" label={t(stage === 'pick' ? 'pick.stop' : 'trip.clear')} onPress={stage === 'pick' ? closeMapPick : clearTrip} />
-              <View style={styles.stopsCard}>
-                <Pressable onPress={() => openSearch('pickup')} accessibilityRole="button"
-                  accessibilityLabel={t('search.editPickup', { name: placeName(t, pickup) ?? t('search.notSet') })}
-                  style={({ pressed }) => [styles.stopRow, (pickTarget === 'pickup') && styles.stopRowActive, pressed && styles.pressed]}>
-                  <View style={styles.pickupMark} />
-                  <Text style={[TYPE.bodyStrong, styles.stopName, !pickup && styles.muted]} numberOfLines={1}>{placeName(t, pickup) ?? t('search.pickupPlaceholder')}</Text>
-                </Pressable>
-                <Divider inset={SPACE.xxl + SPACE.xs} />
-                <Pressable onPress={() => openSearch('destination')} accessibilityRole="button"
-                  accessibilityLabel={t('search.editDestination', { name: placeName(t, destination) ?? t('search.notSet') })}
-                  style={({ pressed }) => [styles.stopRow, (pickTarget === 'destination') && styles.stopRowActive, pressed && styles.pressed]}>
-                  <View style={styles.dropoffMark} />
-                  <Text style={[TYPE.bodyStrong, styles.stopName, !destination && styles.muted]} numberOfLines={1}>{placeName(t, destination) ?? t('search.destinationPlaceholder')}</Text>
-                </Pressable>
-              </View>
+          {stage !== 'resume' ? (
+            // While the search dropdown is open the card is taller than the
+            // map should make room for, so the map keeps its last top inset.
+            <View onLayout={({ nativeEvent }) => { if (!selecting) setTopHeight(Math.round(nativeEvent.layout.y + nativeEvent.layout.height)); }}>
+              <LocationSearch
+                backLabel={t(stage === 'search' ? 'search.close' : stage === 'pick' ? 'pick.stop' : stage === 'trip' ? 'trip.clear' : 'common.home')}
+                onBack={stage === 'search' ? closeSearch : stage === 'pick' ? closeMapPick : stage === 'trip' ? clearTrip : () => navigation.navigate('Home')}
+                activeEndpoint={activeEndpoint}
+                highlight={pickTarget}
+                pickup={pickup && { ...pickup, name: placeName(t, pickup) }}
+                destination={destination}
+                query={query}
+                results={results}
+                onQueryChange={setQuery}
+                onSelect={applyPlace}
+                onOpen={(endpoint) => {
+                  tapFeedback();
+                  if (selecting) { setQuery(''); setActiveEndpoint(endpoint); } else openSearch(endpoint);
+                }}
+                onUseCurrentLocation={handleUseCurrentLocation}
+                onChooseOnMap={() => startMapPick(activeEndpoint)}
+              />
+              {/* Shortcuts float on the map under the card, one tap from a search. */}
+              {stage === 'home' && (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+                  style={styles.chipScroll} contentContainerStyle={styles.chips}>
+                  {recents.map((place) => (
+                    <Chip key={`recent-${place.name}`} tone="map" icon="history" label={place.name} style={styles.mapChip}
+                      onPress={() => (place.coordinate && isInIndangServiceArea(place.coordinate) ? setEndpoint('destination', place) : openSearch('destination', place.name))} />
+                  ))}
+                  {SHORTCUTS[town ?? MUNICIPALITIES[0].name].map((shortcut) => (
+                    <Chip key={shortcut.label} tone="map" icon={shortcut.icon} label={t(shortcut.label)} style={styles.mapChip}
+                      onPress={() => openSearch('destination', shortcut.query)} />
+                  ))}
+                </ScrollView>
+              )}
             </View>
           ) : (
             <View style={styles.homeTop} onLayout={({ nativeEvent }) => setTopHeight(Math.round(nativeEvent.layout.y + nativeEvent.layout.height))}>
@@ -386,7 +410,8 @@ export default function PassengerScreen({ navigation, route: screenRoute }) {
               <StatusPill {...status} style={styles.homeStatus} />
             </View>
           )}
-          {(stage === 'trip' || stage === 'pick') && status.tone !== 'live' && <StatusPill {...status} style={styles.tripStatus} />}
+          {/* Problems (offline, no GPS, outside Indang) show up top; a live GPS reads quietly at the bottom. */}
+          {(stage === 'home' || stage === 'trip' || stage === 'pick') && status.tone !== 'live' && <StatusPill {...status} style={styles.tripStatus} />}
           <ChatNotice onOpen={() => navigation.navigate('ActiveRide', { openChat: true })} style={styles.chatNotice} />
         </MapTop>
 
@@ -397,45 +422,12 @@ export default function PassengerScreen({ navigation, route: screenRoute }) {
         {stage !== 'search' && (
           <MapBottom
             onHeight={setBottomHeight}
+            railStart={stage === 'home' && status.tone === 'live' ? <StatusPill {...status} style={styles.liveStatus} /> : null}
             rail={stage === 'trip' ? <>
               <IconButton icon="navigation-variant" tone="route" label={t('trip.previewGuide')} onPress={handlePreviewRoute} disabled={!routeState.canConfirm} />
               {locateButton}
             </> : stage === 'resume' ? null : locateButton}
           >
-            {stage === 'home' && (
-              <FloatingCard>
-                <Pressable
-                  onPress={() => {
-                    tapFeedback();
-                    openSearch('destination');
-                  }}
-                  accessibilityRole="search"
-                  accessibilityLabel={t('home.whereTo')}
-                  style={({ pressed }) => [styles.whereTo, pressed && styles.pressed]}
-                >
-                  <MaterialCommunityIcons name="magnify" size={26} color={COLORS.ink} />
-                  <Text style={[TYPE.heading, styles.whereToText]}>{t('home.whereTo')}</Text>
-                </Pressable>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-                  style={styles.chipScroll} contentContainerStyle={styles.chips}>
-                  {recents.map((place) => (
-                    <Chip key={`recent-${place.name}`} tone="map" icon="history" label={place.name}
-                      onPress={() => (place.coordinate && isInIndangServiceArea(place.coordinate) ? setEndpoint('destination', place) : openSearch('destination', place.name))} />
-                  ))}
-                  {SHORTCUTS[town ?? MUNICIPALITIES[0].name].map((shortcut) => (
-                    <Chip key={shortcut.label} tone="map" icon={shortcut.icon} label={t(shortcut.label)} onPress={() => openSearch('destination', shortcut.query)} />
-                  ))}
-                </ScrollView>
-                <View style={styles.fareLine}>
-                  <MaterialCommunityIcons name="rickshaw" size={20} color={COLORS.brand} />
-                  <Text style={[TYPE.caption, styles.fareLineText]} numberOfLines={2}>
-                    {(town ?? MUNICIPALITIES[0].name) === 'Indang' ? t('home.fareLineIndang', { max: MAX_PASSENGERS })
-                      : config ? t('home.fareLine', { fare: formatPeso(config.fare), max: MAX_PASSENGERS }) : t('home.fareLineNoFare', { max: MAX_PASSENGERS })}
-                  </Text>
-                </View>
-              </FloatingCard>
-            )}
-
             {stage === 'resume' && (
               <FloatingCard>
                 <Text style={TYPE.heading}>{t(`ride.status.${activeRide.status}`)}</Text>
@@ -533,22 +525,6 @@ export default function PassengerScreen({ navigation, route: screenRoute }) {
             ))}
           </MapBottom>
         )}
-
-        {stage === 'search' && (
-          <LocationSearch
-            activeEndpoint={activeEndpoint}
-            pickup={pickup && { ...pickup, name: placeName(t, pickup) }}
-            destination={destination}
-            query={query}
-            results={results}
-            onQueryChange={setQuery}
-            onSelect={applyPlace}
-            onClose={closeSearch}
-            onSwitchEndpoint={(endpoint) => { setQuery(''); setActiveEndpoint(endpoint); }}
-            onUseCurrentLocation={handleUseCurrentLocation}
-            onChooseOnMap={() => startMapPick(activeEndpoint)}
-          />
-        )}
       </View>
     </BleedScreen>
   );
@@ -560,32 +536,18 @@ const styles = StyleSheet.create({
   homeTop: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACE.sm },
   homeStatus: { flexShrink: 1 },
   pressed: { opacity: 0.7 },
-  muted: { color: COLORS.inkMuted },
   danger: { color: COLORS.danger },
 
-  tripTop: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACE.sm },
   tripStatus: { marginTop: SPACE.sm },
-  stopsCard: {
-    flex: 1, backgroundColor: COLORS.surface, borderRadius: RADIUS.xl,
-    paddingHorizontal: SPACE.md, ...ELEVATION.floating,
-  },
-  stopRow: { flexDirection: 'row', alignItems: 'center', minHeight: 48, borderRadius: RADIUS.md, paddingHorizontal: SPACE.xs },
-  stopRowActive: { backgroundColor: COLORS.brandTint },
-  stopName: { flex: 1, marginLeft: SPACE.md },
-  pickupMark: { width: 12, height: 12, borderRadius: 6, borderWidth: 3, borderColor: COLORS.brand },
-  dropoffMark: { width: 12, height: 12, borderRadius: 2, backgroundColor: COLORS.accent, borderWidth: 2, borderColor: COLORS.accentDark },
 
   snackbar: { position: 'absolute', left: SPACE.md, right: SPACE.md },
 
-  whereTo: {
-    flexDirection: 'row', alignItems: 'center', minHeight: 56,
-    backgroundColor: COLORS.surfaceAlt, borderRadius: RADIUS.lg, paddingHorizontal: SPACE.lg,
-  },
-  whereToText: { marginLeft: SPACE.md },
-  chipScroll: { marginTop: SPACE.md, marginHorizontal: -SPACE.lg },
-  chips: { paddingHorizontal: SPACE.lg, gap: SPACE.sm },
-  fareLine: { flexDirection: 'row', alignItems: 'center', marginTop: SPACE.md },
-  fareLineText: { flex: 1, marginLeft: SPACE.sm },
+  chipScroll: { marginTop: SPACE.sm, marginHorizontal: -SPACE.md },
+  chips: { paddingHorizontal: SPACE.md, paddingBottom: SPACE.sm, gap: SPACE.sm },
+  // Shortcut chips sit on the map, so they need a surface and a shadow.
+  mapChip: { backgroundColor: COLORS.surface, ...ELEVATION.card, elevation: 3 },
+  // As tall as the locate button beside it, so the two read as one row.
+  liveStatus: { minHeight: 48, borderRadius: RADIUS.pill },
 
   resumeStops: { marginVertical: SPACE.md },
 

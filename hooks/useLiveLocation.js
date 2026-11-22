@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Location from 'expo-location';
 import { isFreshFix } from '../utils/rideState';
 import { isInIndangServiceArea } from '../data/indangMap';
-import { testingFix } from '../utils/testLocation';
+import { TEST_ANYWHERE, TEST_DRIVE, TEST_LOCATION, drivingFix, testingFix } from '../utils/testLocation';
 
-// testingFix only changes a fix while testing from outside Indang (see utils/testLocation.js).
-function measuredFix(position) {
-  return testingFix({ latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy,
-    timestamp: position.timestamp, heading: position.coords.heading, speed: position.coords.speed });
+// Testing only (utils/testLocation.js): a test drive puts the fix on the road;
+// testingFix moves a fix from outside Indang to the test location.
+function measuredFix(position, testLocation) {
+  const fix = { latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy,
+    timestamp: position.timestamp, heading: position.coords.heading, speed: position.coords.speed };
+  return typeof testLocation === 'function' ? drivingFix(fix, testLocation) : testingFix(fix, TEST_ANYWHERE, testLocation);
 }
 const MESSAGES = {
   idle: 'GPS is off while you are offline.', locating: 'Waiting for GPS…', denied: 'Location permission is off. Enable it in Settings.',
@@ -25,14 +27,20 @@ const CURRENT_OPTIONS = { accuracy: Location.Accuracy.High, mayShowUserSettingsD
 
 // GPS is tracked everywhere. Whether the fix is inside Indang is reported
 // separately (`inServiceArea`), because only booking and matching need Indang.
-export default function useLiveLocation(enabled) {
+// testLocation: where a fix from outside Indang stands in while testing (a
+// place, or a function giving a test driver's moving place; see
+// utils/testLocation.js).
+export default function useLiveLocation(enabled, testLocation = TEST_LOCATION) {
   const [fix, setFix] = useState(null), [status, setStatus] = useState('idle'), [retryKey, setRetryKey] = useState(0);
   const generation = useRef(0);
   // The latest usable fix and whether readings since then were too inaccurate.
   const usable = useRef(null), lowAccuracy = useRef(false);
   const asked = useRef(false), askOnStart = useRef(false);
+  const testLocationRef = useRef(testLocation), lastPosition = useRef(null);
+  testLocationRef.current = testLocation;
   const apply = useCallback((position) => {
-    const next = measuredFix(position);
+    lastPosition.current = position;
+    const next = measuredFix(position, testLocationRef.current);
     if (!isFreshFix(next)) {
       // Indoors, accuracy hovers around the limit; one poor reading keeps a
       // usable fix until it goes stale rather than switching GPS off and on.
@@ -101,6 +109,18 @@ export default function useLiveLocation(enabled) {
     }, 1000);
     return () => clearInterval(timer);
   }, [enabled, fix]);
+  // TESTING ONLY: a phone lying still may report GPS rarely, so while a test
+  // drive runs its last reading is replayed each second to move the tricycle.
+  const driving = TEST_DRIVE && typeof testLocation === 'function';
+  useEffect(() => {
+    if (!enabled || !driving) return undefined;
+    const timer = setInterval(() => {
+      const position = lastPosition.current;
+      if (!position) return;
+      apply({ ...position, timestamp: Date.now() });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [enabled, driving, apply]);
   // A retry is the user asking, so it may show the permission prompt again.
   const retry = useCallback(() => { askOnStart.current = true; setRetryKey((value) => value + 1); }, []);
   const inServiceArea = useMemo(() => (fix ? isInIndangServiceArea(fix) : null), [fix]);

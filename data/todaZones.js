@@ -182,7 +182,43 @@ function getTodaZoneShape(toda) {
   return { type: 'FeatureCollection', features };
 }
 
+// A point well inside some polygons: of a grid laid over the largest one, the
+// inside point farthest from every edge, so it never sits on a border.
+const TEST_GRID = 30;
+function interiorPoint(polygons) {
+  const outer = polygons.reduce((largest, polygon) => (polygon.coordinates.length > largest.coordinates.length ? polygon : largest));
+  const latitudes = outer.coordinates.map((point) => point.latitude), longitudes = outer.coordinates.map((point) => point.longitude);
+  const [south, north, west, east] = [Math.min(...latitudes), Math.max(...latitudes), Math.min(...longitudes), Math.max(...longitudes)];
+  let best = null;
+  for (let row = 1; row < TEST_GRID; row += 1) {
+    for (let column = 1; column < TEST_GRID; column += 1) {
+      const point = { latitude: south + ((north - south) * row) / TEST_GRID, longitude: west + ((east - west) * column) / TEST_GRID };
+      if (!isCoordinateInPolygons(point, polygons)) continue;
+      const clearance = Math.min(...polygons.flatMap(({ coordinates, holes = [] }) => [coordinates, ...holes].map((ring) => distanceToRing(point, ring))));
+      if (!best || clearance > best.clearance) best = { point, clearance };
+    }
+  }
+  return best && { latitude: Number(best.point.latitude.toFixed(6)), longitude: Number(best.point.longitude.toFixed(6)) };
+}
+
+// TESTING ONLY (utils/testLocation.js): where a driver of this TODA stands
+// while testing from outside Indang, so they get its requests. The centre of
+// its first single-place stop (BITODA's CvSU), or else a point well inside its
+// first barangay. Null for a whole-town TODA, which any Indang point suits.
+const testPoints = new Map();
+function todaTestPoint(toda) {
+  if (!toda || toda.wholeTown) return null;
+  if (!testPoints.has(toda.id)) {
+    const stop = toda.stops.find((candidate) => Number.isFinite(candidate.latitude));
+    const barangay = BARANGAYS.find(({ name }) => name === toda.barangays[0]);
+    const coordinate = stop ? { latitude: stop.latitude, longitude: stop.longitude } : barangay && interiorPoint(barangay.polygons);
+    testPoints.set(toda.id, coordinate ? { name: stop ? stop.name : barangay.name, coordinate } : null);
+  }
+  return testPoints.get(toda.id);
+}
+
 module.exports = {
+  todaTestPoint,
   BARANGAY_NAMES: BARANGAYS.map(({ name }) => name),
   TODA_NAMES: TODAS.map(({ name }) => name),
   findToda,
