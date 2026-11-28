@@ -535,7 +535,7 @@ const en = {
   'register.title': 'Create account',
   'register.passenger': 'Passenger',
   'register.driver': 'Driver',
-  'register.passengerPitch': 'Book a trike with a real driver in Indang.',
+  'register.passengerPitch': 'Book a trike in Indang.',
   'register.driverPitch': 'Get ride requests and guide passengers around your town.',
   'register.termsA11y': 'Accept the Terms of Service and Privacy Policy',
   'register.termsBefore': 'I agree to the ',
