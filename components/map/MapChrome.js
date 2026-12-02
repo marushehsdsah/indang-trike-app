@@ -33,7 +33,9 @@ export function MapTop({ children, edge = true, onHeight, style }) {
 // then the card. `edge` adds the system navigation inset for screens whose map
 // reaches the bottom of the screen. onHeight reports the stack's height, which
 // the map uses to keep the route clear of it.
-export function MapBottom({ rail, children, edge = true, onHeight, style }) {
+// `railStart` sits on the rail's left, under the credit, its bottom level with
+// the buttons' (the live GPS pill beside the locate button).
+export function MapBottom({ rail, railStart, children, edge = true, onHeight, style }) {
   const insets = useSafeAreaInsets();
   // Rides above the on-screen keyboard while one of its fields (the driver
   // note) is typed in; the app draws edge to edge, so Android does not move it.
@@ -48,7 +50,12 @@ export function MapBottom({ rail, children, edge = true, onHeight, style }) {
     >
       <View style={styles.rail} pointerEvents="box-none">
         {/* The credit wraps when a wide button (the driver's Navigate) needs the room. */}
-        <MapAttribution style={styles.credit} />
+        {railStart ? (
+          <View style={styles.railStart} pointerEvents="box-none">
+            <MapAttribution />
+            {railStart}
+          </View>
+        ) : <MapAttribution style={styles.credit} />}
         <View style={styles.buttons} pointerEvents="box-none">{rail}</View>
       </View>
       {children}
@@ -65,5 +72,6 @@ const styles = StyleSheet.create({
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: SPACE.md },
   rail: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: SPACE.md },
   credit: { flexShrink: 1, marginRight: SPACE.sm },
+  railStart: { flexShrink: 1, marginRight: SPACE.sm, alignItems: 'flex-start', gap: SPACE.sm },
   buttons: { flexShrink: 0, alignItems: 'flex-end', gap: SPACE.md },
 });

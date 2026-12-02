@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import NetInfo from '@react-native-community/netinfo';
@@ -6,6 +6,10 @@ import { io } from 'socket.io-client';
 import { API_BASE_URL, requestApi } from '../services/api';
 import { clearSessionCache, readSessionCache, updateSessionCache, writeSessionCache } from '../services/sessionCache';
 import useLiveLocation from '../hooks/useLiveLocation';
+import { TEST_DRIVE, TEST_LOCATION, driveStart, testLocationFor } from '../utils/testLocation';
+import { createTestDrive, roadPath } from '../utils/testDrive';
+import { getRoadGraph } from '../data/roadNetwork';
+import { calculateRoute } from '../utils/roadGraph';
 import { canOpenOffline, getSessionExpiry, rideToSave, savedRide } from '../utils/offlineSession';
 import { ACTIVE_STATUSES, ASSIGNED_STATUSES, isFreshFix, mergeRide, toServerClock } from '../utils/rideState';
 import { markRead, mergeMessages, newClientId, pendingMessage } from '../utils/chatThread';
@@ -49,7 +53,28 @@ export function AppProvider({ children }) {
   // availability remains a separate choice controlling ride requests. Admin
   // accounts do not ride, so their GPS is never tracked.
   // Staff accounts (an admin or superadmin) never ride, so their phone's GPS stays off.
-  const gps = useLiveLocation(Boolean(user) && foreground && !isStaff(user.role));
+  // Testing from outside Indang (utils/testLocation.js): a passenger stands at
+  // the ICT Building and a driver at the U-Mall terminal (or in their TODA's
+  // area). Once a test driver accepts, they drive slowly along the road to the
+  // pickup, wait there once arrived, then drive the booked route to the
+  // drop-off (utils/testDrive.js). With only the test drive on, GPS stays real
+  // and the drive to the pickup starts where the driver really is when inside
+  // Indang (else at the test terminal).
+  const driverUser = user?.role === 'driver';
+  const restingPlace = useMemo(() => (driverUser ? testLocationFor(user.toda) : TEST_LOCATION), [driverUser, user?.toda]);
+  const testRide = TEST_DRIVE && driverUser && ride && ['accepted', 'arrived', 'in_progress'].includes(ride.status) ? ride : null;
+  const testLocation = useMemo(() => {
+    if (!testRide) return restingPlace;
+    const pickup = testRide.trip?.pickup?.coordinate, dropoff = testRide.trip?.dropoff?.coordinate;
+    if (!pickup || !dropoff) return restingPlace;
+    // Waiting at the pickup counts as a drive too, so the driver stays there.
+    if (testRide.status === 'arrived') return () => ({ coordinate: pickup });
+    const path = testRide.status === 'accepted'
+      ? roadPath(getRoadGraph(), driveStart(current.current?.gps?.fix, restingPlace), pickup, calculateRoute)
+      : [pickup, ...(testRide.route?.coordinates ?? []), dropoff];
+    return createTestDrive(path, Date.now()) ?? restingPlace;
+  }, [testRide?.id, testRide?.status, restingPlace]);
+  const gps = useLiveLocation(Boolean(user) && foreground && !isStaff(user.role), testLocation);
   current.current = { user, ride, token, foreground, gps, connected, serverOffset, chat };
 
   const clearSession = useCallback(async () => {

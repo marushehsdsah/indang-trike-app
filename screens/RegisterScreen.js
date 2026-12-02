@@ -11,6 +11,7 @@ import Button from '../components/ui/Button';
 import Field from '../components/ui/Field';
 import KeyboardAwareScrollView from '../components/ui/KeyboardAwareScrollView';
 import TodaPicker from '../components/TodaPicker';
+import LegalModal from '../components/LegalModal';
 import DocumentPhotos from '../components/DocumentPhotos';
 import { SegmentedControl } from '../components/ui/Surfaces';
 import { COLORS, RADIUS, SPACE, TYPE } from '../theme';
@@ -29,6 +30,8 @@ export default function RegisterScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
   const [isChecked, setChecked] = useState(false);
+  // The Terms or Privacy Policy open in a window over the form, or null.
+  const [legalDoc, setLegalDoc] = useState(null);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
@@ -244,7 +247,14 @@ export default function RegisterScreen({ navigation }) {
           <View style={[styles.checkbox, isChecked && styles.checkboxChecked]}>
             {isChecked && <MaterialCommunityIcons name="check-bold" size={16} color={COLORS.onBrand} />}
           </View>
-          <Text style={[TYPE.body, styles.termsText]}>{t('register.terms')}</Text>
+          {/* The two names open the documents; the rest of the line ticks the box. */}
+          <Text style={[TYPE.body, styles.termsText]}>
+            {t('register.termsBefore')}
+            <Text style={styles.termsLink} accessibilityRole="link" onPress={() => setLegalDoc('terms')}>{t('legal.terms')}</Text>
+            {t('register.termsAnd')}
+            <Text style={styles.termsLink} accessibilityRole="link" onPress={() => setLegalDoc('privacy')}>{t('legal.privacy')}</Text>
+            {t('register.termsAfter')}
+          </Text>
         </Pressable>
 
         <Button
@@ -268,6 +278,7 @@ export default function RegisterScreen({ navigation }) {
           </Pressable>
         </View>
       </KeyboardAwareScrollView>
+      <LegalModal doc={legalDoc} onClose={() => setLegalDoc(null)} onAccept={() => setChecked(true)} />
     </Screen>
   );
 }
@@ -289,6 +300,7 @@ const styles = StyleSheet.create({
   },
   checkboxChecked: { backgroundColor: COLORS.brand, borderColor: COLORS.brand },
   termsText: { flex: 1 },
+  termsLink: { color: COLORS.brand, fontWeight: '700', textDecorationLine: 'underline' },
 
   codeAction: { marginTop: SPACE.md },
 

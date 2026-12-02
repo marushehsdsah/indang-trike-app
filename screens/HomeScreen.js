@@ -61,7 +61,9 @@ export default function HomeScreen({ navigation }) {
   const status = useMapStatus({ town: town?.name });
   const resume = () => navigation.navigate(ride.status === 'searching' ? 'Searching' : 'ActiveRide');
 
-  const openBooking = (params = { focus: 'destination' }) => (!user.profileComplete ? navigation.navigate('Profile')
+  // "Where to?" and "Book a tricycle" open the booking map itself; search
+  // there drops down from its top card.
+  const openBooking = (params = {}) => (!user.profileComplete ? navigation.navigate('Profile')
     : active ? resume() : navigation.navigate('Passenger', params));
   const book = () => {
     tapFeedback();
