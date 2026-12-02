@@ -5,6 +5,7 @@
 // registration and franchise (components/DriverDocuments.js),
 // opened from Account Approval or from a driver in Accounts, for
 // the admin to compare with the TODA's list of registered drivers
+// (the TODA List Check, components/RegisteredCheck.js, is a guide)
 // and decide:
 // - Pending: Approve or Decline.
 // - Approved: Suspend or Delete.
@@ -36,6 +37,7 @@ import StatusBadge from '../components/StatusBadge';
 import LoadState, { RefreshError } from '../components/LoadState';
 import { DriverReviewSkeleton, SkeletonSwap } from '../components/Skeleton';
 import DriverDocuments from '../components/DriverDocuments';
+import RegisteredCheck from '../components/RegisteredCheck';
 
 const DECISIONS = {
   approve: {
@@ -117,6 +119,8 @@ export default function DriverReviewScreen({ navigation, route }) {
     { icon: 'mail-outline', label: 'Email', value: driver.email || '—' },
     { icon: 'people-outline', label: 'TODA', value: driver.toda || '—' },
     { icon: 'car-outline', label: 'Plate', value: driver.plate || '—' },
+    // Drivers from before sign-up asked for it have none.
+    { icon: 'ribbon-outline', label: 'Franchise no.', value: driver.franchiseNo || '—' },
     { icon: 'person-outline', label: 'Capacity', value: driver.capacity ? `${driver.capacity} passenger${driver.capacity === 1 ? '' : 's'}` : '—' },
     { icon: 'calendar-outline', label: 'Signed up', value: driver.joined ? formatDate(driver.joined) : '—' },
     { icon: 'phone-portrait-outline', label: 'App', value: driver.status },
@@ -170,6 +174,9 @@ export default function DriverReviewScreen({ navigation, route }) {
             </Text>
           </View>
         )}
+
+        {/* ---- How they compare with their TODA's list (none from an older API) ---- */}
+        {driver.registered && <RegisteredCheck result={driver.registered} driver={driver} />}
 
         {/* ---- What they signed up with ---- */}
         <View style={styles.card}>

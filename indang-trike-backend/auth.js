@@ -4,6 +4,8 @@ const { HttpError, requireValue, cleanText, normalizePhilippinePhone, profileFie
 const { suspensionOf, suspensionMessage } = require('../utils/reports');
 const { maskEmail } = require('../utils/maskEmail');
 const { usesEmail } = require('../utils/roles');
+const { franchiseNumber } = require('../utils/registeredDrivers');
+const { FRANCHISE_MISSING } = require('../utils/registration');
 
 const hashToken = (token) => createHash('sha256').update(token).digest('hex');
 const hashCode = (email, code) => createHash('sha256').update(`${email}:${code}`).digest('hex');
@@ -60,6 +62,12 @@ function createAuth(models, clock, { sendEmail } = {}) {
     const role = body.role ?? 'passenger';
     requireValue(['passenger', 'driver'].includes(role), 400, 'Choose passenger or driver.');
     const fields = profileFields(body, role);
+    // A driver gives their franchise (MTOP) number, which admins look up in
+    // the TODA's registered drivers. Kept from sign-up; the profile does not change it.
+    if (role === 'driver') {
+      fields.franchiseNo = franchiseNumber(body.franchiseNo);
+      requireValue(fields.franchiseNo, 400, FRANCHISE_MISSING);
+    }
     // Also check the legacy national format so normalization cannot duplicate an account.
     // A number or email from an account disabled for fake bookings cannot sign up again.
     requireValue(!await Blocked.exists({ $or: [{ phone }, { email: fields.email }] }), 403, 'This mobile number or email cannot be used to create an account.');

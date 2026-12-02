@@ -10,6 +10,7 @@ const { roundToCentavos } = require('../data/fares');
 const { REPORT_REASON_LABELS, penaltyFor, suspensionOf } = require('../utils/reports');
 const { STAFF_ROLES, isStaff } = require('../utils/roles');
 const { DRIVER_DOCUMENTS, DOCUMENT_LABELS } = require('../utils/driverDocuments');
+const { lookupDriver, lookupStatuses, linkApproved, unlinkAccount } = require('./registeredDrivers');
 
 // What an account may reach in the admin API (utils/roles.js): everything for
 // a superadmin; for an admin, the drivers of their TODA, which must be one of
@@ -157,9 +158,15 @@ function buildAccounts(users, connectedIds) {
 // the admin's decision so far.
 function buildDriver(user, connectedIds) {
   return {
-    ...buildAccounts([user], connectedIds)[0], capacity: user.capacity ?? null, joined: user.createdAt,
+    ...buildAccounts([user], connectedIds)[0], capacity: user.capacity ?? null, franchiseNo: user.franchiseNo || '', joined: user.createdAt,
     approvedAt: user.approvedAt || null, terminatedAt: user.terminatedAt || null, terminationReason: user.terminationReason || '',
   };
+}
+
+// The account a registered driver's entry is linked to, as the lookup names
+// it (registeredDrivers.js).
+function describeHolder(user) {
+  return { key: String(user._id), name: fullName(user, 'Driver'), id: localPhone(user.phone), approval: driverApproval(user) };
 }
 
 // God view's TODAs tab: every Indang TODA, with the barangays and stops it
@@ -301,7 +308,7 @@ function historyPeriod(days, now) {
 
 // The drivers waiting for approval.
 const PENDING_DRIVERS = { role: 'driver', approval: 'pending', terminatedAt: { $exists: false } };
-const DRIVER_FIELDS = 'phone firstName lastName email role available toda plate capacity createdAt approval approvedAt terminatedAt terminationReason languageWarnings';
+const DRIVER_FIELDS = 'phone firstName lastName email role available toda plate franchiseNo capacity createdAt approval approvedAt terminatedAt terminationReason languageWarnings';
 
 // What the passenger and driver see on a trip an admin cancelled without
 // giving a reason.
@@ -407,8 +414,11 @@ function createAdmin({ models, presence, clock, sendEmail = null, onSuspended = 
     requireValue(/^[a-f\d]{24}$/i.test(id), 404, 'No account has this ID.');
     const period = historyPeriod(days, clock());
     const user = await models.User.findOne({ _id: id, role: { $nin: STAFF_ROLES } })
-      .select('phone firstName lastName email role available toda plate ratingSum ratingCount createdAt approval terminatedAt terminationReason languageWarnings').lean();
+      .select('phone firstName lastName email role available toda plate franchiseNo ratingSum ratingCount createdAt approval terminatedAt terminationReason languageWarnings').lean();
     requireValue(user, 404, 'No account has this ID.');
+    // A driver's franchise number and how they compare with their TODA's list
+    // (registeredDrivers.js). God view is for superadmins, who see every TODA's list.
+    const registered = user.role === 'driver' ? await lookupDriver(models, user, { superadmin: true, toda: null }, describeHolder) : null;
     const mine = { $or: [{ passengerId: id }, { driverId: id }], ...(period ? { createdAt: { $gte: period.since } } : {}) };
     const [rides, groups] = await Promise.all([
       models.Ride.find(mine).sort({ createdAt: -1, _id: -1 }).limit(HISTORY_LIMIT)
@@ -422,7 +432,8 @@ function createAdmin({ models, presence, clock, sendEmail = null, onSuspended = 
     ]);
     return {
       account: { ...buildAccounts([user], connectedIds())[0], joined: user.createdAt, rating: ratingSummary(user),
-        ...(user.terminatedAt ? { terminatedAt: user.terminatedAt, terminationReason: user.terminationReason || '' } : {}) },
+        ...(user.terminatedAt ? { terminatedAt: user.terminatedAt, terminationReason: user.terminationReason || '' } : {}),
+        ...(registered ? { franchiseNo: user.franchiseNo || '', registered } : {}) },
       period, summary: historySummary(groups),
       trips: buildHistory(id, rides, new Map(people.map((person) => [String(person._id), person])), new Map(ratings.map((rating) => [rating.rideId, rating]))),
     };
@@ -451,15 +462,19 @@ function createAdmin({ models, presence, clock, sendEmail = null, onSuspended = 
   }
   // Account Approval: the drivers waiting for approval, and those suspended
   // (who can be unblocked), newest first; an admin's from their TODA only.
+  // listed: how each compares with their TODA's list of registered drivers
+  // (registeredDrivers.js registeredCheck's status).
   async function approvals(access) {
     const ids = await managedDriverIds(access);
     const drivers = await models.User.find({ role: 'driver', $or: [{ approval: 'pending' }, { terminatedAt: { $exists: true } }], ...(ids ? { _id: { $in: ids } } : {}) })
       .sort({ createdAt: -1, _id: -1 }).limit(ACCOUNT_LIMIT).select(DRIVER_FIELDS).lean();
-    const online = connectedIds();
-    return { drivers: drivers.map((user) => buildDriver(user, online)) };
+    const online = connectedIds(), listed = await lookupStatuses(models, drivers, access);
+    return { drivers: drivers.map((user) => ({ ...buildDriver(user, online), listed: listed.get(String(user._id)) })) };
   }
   const checkDriverId = (id) => requireValue(/^[a-f\d]{24}$/i.test(id), 404, 'No driver has this ID.');
   // A driver of another TODA is "not found" for an admin, as if there were none.
+  // registered: how they compare with their TODA's list of registered drivers
+  // (registeredDrivers.js), a guide for the admin, who decides.
   async function driver(id, access) {
     checkDriverId(id);
     const [user, documents] = await Promise.all([
@@ -467,7 +482,8 @@ function createAdmin({ models, presence, clock, sendEmail = null, onSuspended = 
       models.DriverDocument.find({ userId: id }).select('kind createdAt').lean(),
     ]);
     requireValue(user && managesDriver(access, user), 404, 'No driver has this ID.');
-    return { driver: { ...buildDriver(user, connectedIds()), documents: driverDocuments(documents) } };
+    const registered = await lookupDriver(models, user, access, describeHolder);
+    return { driver: { ...buildDriver(user, connectedIds()), documents: driverDocuments(documents), registered } };
   }
   // One of the photos a driver signed up with, as JPEG bytes, for an access
   // that manages the driver (a driver of another TODA is "not found").
@@ -494,13 +510,19 @@ function createAdmin({ models, presence, clock, sendEmail = null, onSuspended = 
   }
   // The admin found the driver on their TODA's list: they can go online.
   // Each decision takes the deciding account's access (req.adminAccess).
-  async function approve(id, access) {
+  // Their franchise's entry on the list is linked to their account
+  // (registeredDrivers.js linkApproved); linked says whether it is. The
+  // approval stands even when linking fails.
+  async function approve(id, access, admin) {
     const managed = await managedDriver(id, access);
     const user = await models.User.findOneAndUpdate({ _id: id, ...PENDING_DRIVERS, ...managed }, { $set: { approval: 'approved', approvedAt: new Date(clock()) } },
       { returnDocument: 'after' }).select(DRIVER_FIELDS).lean();
     if (!user) await undecided(id, 'This driver is no longer waiting for approval.', access);
+    let linked = false;
+    try { linked = await linkApproved(models, user, { id: admin?._id, name: fullName(admin || {}, 'Admin') }, clock()); }
+    catch (error) { console.error('Linking an approved driver to the TODA list failed:', error.message); }
     await onApproved(id);
-    return { driver: buildDriver(user, connectedIds()), emailed: await tell(user, 'driverApproved') };
+    return { driver: buildDriver(user, connectedIds()), emailed: await tell(user, 'driverApproved'), linked };
   }
   // Suspends a driver until an admin unblocks them: the account is disabled,
   // their number and email cannot sign up again, every session ends and any
@@ -525,9 +547,10 @@ function createAdmin({ models, presence, clock, sendEmail = null, onSuspended = 
     const reason = cleanText(body?.reason, 200);
     const user = await models.User.findOneAndDelete({ _id: id, ...filter, ...managed }).select(DRIVER_FIELDS).lean();
     if (!user) await undecided(id, missing, access);
-    // Their document photos go with the account; signing up again sends new ones.
+    // Their document photos go with the account; signing up again sends new
+    // ones. Their entry on the TODA's list, if linked, is free again.
     await Promise.all([models.Session.deleteMany({ userId: user._id }), models.ResetCode.deleteMany({ userId: user._id }),
-      models.DriverDocument.deleteMany({ userId: user._id })]);
+      models.DriverDocument.deleteMany({ userId: user._id }), unlinkAccount(models.RegisteredDriver, user._id)]);
     await onSuspended(id, 'Driver account removed');
     return { driver: buildDriver(user, new Set()), emailed: await tell(user, purpose, reason) };
   }

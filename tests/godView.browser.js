@@ -32,7 +32,7 @@ async function main() {
     }
     // A driver is approved as if an admin did it, unless `approved` is false.
     async function account(phone, role, firstName, { approved = true } = {}) {
-      const form = { phone, role, firstName, lastName: 'Pilot', email: `${phone}@example.com`, password: 'pilot-test-password', ...(role === 'driver' ? { plate: 'TEST-101', toda: 'Test TODA', capacity: 4 } : {}) };
+      const form = { phone, role, firstName, lastName: 'Pilot', email: `${phone}@example.com`, password: 'pilot-test-password', ...(role === 'driver' ? { plate: 'TEST-101', toda: 'Test TODA', capacity: 4, franchiseNo: `T-${phone.slice(-4)}` } : {}) };
       await request('/register/code', form);
       // A driver's document photos go with the last step, as the app sends them.
       const documents = role === 'driver' ? Object.fromEntries(['license', 'registration', 'franchise'].map((kind) => [kind, `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]).toString('base64')}`])) : undefined;
@@ -375,8 +375,20 @@ async function main() {
     await page.locator('#account-rows tr', { hasText: 'Cora Pilot' }).getByText('Pending', { exact: true }).waitFor();
     assert.equal(await page.locator('#account-rows tr').count(), 1);
     await page.screenshot({ path: '/tmp/indang-god-view-pending.png', fullPage: true });
+    // Her franchise is on BCITODA's list (she signed up with another TODA), so
+    // her page's TODA list check shows the entry and what differs.
+    const { registeredDriverEntry } = require('../utils/registeredDrivers');
+    await backend.models.RegisteredDriver.create(registeredDriverEntry({ toda: 'BCITODA', franchiseNo: 'T-9995', bodyNo: '12', plate: 'TEST-101', driverName: 'CORA PILOT', operatorName: 'LITO PILOT' }).entry);
     await page.locator('#account-rows').getByRole('link', { name: 'Cora Pilot' }).click();
     await page.locator('#history-profile').getByText('Pending approval', { exact: true }).waitFor();
+    await page.locator('#history-profile').getByText('Franchise T-9995', { exact: false }).waitFor();
+    const check = page.locator('#history-profile .registered-check.check');
+    await check.getByText('On the list, but check the details', { exact: true }).waitFor();
+    assert.equal(await check.locator('.check-detail').first().textContent(), "It's on BCITODA's list, not their TODA's.");
+    assert.deepEqual(await check.locator('.check-row').evaluateAll((rows) => rows.slice(0, 3).map((row) => [...row.children].map((cell) => cell.textContent))),
+      [['TODA', 'BCITODASigned up: Test TODA', 'Differs'], ['Driver', 'CORA PILOT', 'Matches'], ['Plate', 'TEST-101', 'Matches']]);
+    await check.getByText('LITO PILOT', { exact: true }).waitFor();
+    await page.screenshot({ path: '/tmp/indang-god-view-toda-list-check.png', fullPage: true });
     // Cancelling the question changes nothing.
     page.once('dialog', (dialog) => dialog.dismiss());
     await page.locator('#history-profile [data-decision=approve]').click();

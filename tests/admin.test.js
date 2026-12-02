@@ -246,10 +246,12 @@ test('a driver who signs up waits for approval, and the approval screens show wh
     ['Approved', 'Approved', 'Pending', 'Suspended', 'Suspended'], 'drivers from before approval count as approved');
   const joined = new Date(now), terminatedAt = new Date(now + 1000);
   assert.deepEqual(buildDriver({ _id: 'd1', phone: '+639181234567', firstName: 'Ben', lastName: 'Reyes', email: 'ben@example.com', role: 'driver', toda: 'ITODA PITODA',
-    plate: 'ABC 123', capacity: 3, createdAt: joined, approval: 'pending', terminatedAt, terminationReason: 'Plate not on the list', languageWarnings: 2, password: 'hash' }, new Set()), {
+    plate: 'ABC 123', franchiseNo: '0025', capacity: 3, createdAt: joined, approval: 'pending', terminatedAt, terminationReason: 'Plate not on the list', languageWarnings: 2, password: 'hash' }, new Set()), {
     key: 'd1', id: '09181234567', name: 'Ben Reyes', email: 'ben@example.com', role: 'RIDER', status: 'Offline', languageWarnings: 2, toda: 'ITODA', plate: 'ABC 123', approval: 'Suspended',
-    capacity: 3, joined, approvedAt: null, terminatedAt, terminationReason: 'Plate not on the list',
+    capacity: 3, franchiseNo: '0025', joined, approvedAt: null, terminatedAt, terminationReason: 'Plate not on the list',
   });
+  // A driver from before the franchise number was asked for has none.
+  assert.equal(buildDriver({ _id: 'd0', phone: '+639181234560', role: 'driver', toda: 'ITODA' }, new Set()).franchiseNo, '');
   const driver = { _id: 'd2', phone: '+639191234567', firstName: 'Cy', lastName: 'Lim', email: 'cy@example.com', role: 'driver', plate: 'X 1', toda: 'ITODA', capacity: 4 };
   assert.equal(publicUser({ ...driver, approval: 'pending' }).pendingApproval, true);
   assert.equal('pendingApproval' in publicUser(driver), false);

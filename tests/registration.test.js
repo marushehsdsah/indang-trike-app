@@ -20,6 +20,7 @@ const {
   sanitizeName,
   submitRegistration,
   validateRegistration,
+  FRANCHISE_MISSING,
 } = loadRegistrationModule();
 
 const validForm = {
@@ -80,7 +81,7 @@ test('creating the account needs the 6-digit code from the email', async () => {
 const documents = { license: 'data:image/jpeg;base64,/9j/AA==', registration: 'data:image/jpeg;base64,/9j/BB==', franchise: 'data:image/jpeg;base64,/9j/CC==' };
 
 test('driver registration requires and submits vehicle details', async () => {
-  const form = { ...validForm, role: 'driver', plate: 'abc 123', toda: 'Bancod', capacity: 3, documents };
+  const form = { ...validForm, role: 'driver', plate: 'abc 123', toda: 'Bancod', capacity: 3, franchiseNo: ' 0025 ', documents };
   assert.ok(validateRegistration({ ...form, plate: '' }));
   assert.ok(validateRegistration({ ...form, capacity: 8 }));
   let payload;
@@ -90,10 +91,20 @@ test('driver registration requires and submits vehicle details', async () => {
   assert.equal(payload.role, 'driver');
   assert.equal(payload.plate, 'ABC 123');
   assert.equal(payload.capacity, 3);
+  assert.equal(payload.franchiseNo, '0025');
+});
+
+test('a driver gives the franchise (MTOP) number the admin looks up; a passenger does not', () => {
+  const form = { ...validForm, role: 'driver', plate: 'abc 123', toda: 'Bancod', capacity: 3, documents };
+  for (const franchiseNo of [undefined, '', '   ', '#25', '00/25', 'x'.repeat(21)]) {
+    assert.equal(validateRegistration({ ...form, franchiseNo }), FRANCHISE_MISSING, String(franchiseNo));
+  }
+  for (const franchiseNo of ['0025', 'bci-0457', '25']) assert.equal(validateRegistration({ ...form, franchiseNo }), null, franchiseNo);
+  assert.equal(validateRegistration(validForm), null, 'a passenger has none');
 });
 
 test('a driver adds a photo of their license, registration and franchise, sent only once the emailed code checks out', async () => {
-  const form = { ...validForm, role: 'driver', plate: 'abc 123', toda: 'Bancod', capacity: 3, documents };
+  const form = { ...validForm, role: 'driver', plate: 'abc 123', toda: 'Bancod', capacity: 3, franchiseNo: '0025', documents };
   const without = (kind) => ({ ...form, documents: { ...documents, [kind]: undefined } });
   assert.equal(validateRegistration(without('license')), 'Add a photo of your driver’s license.');
   assert.equal(validateRegistration(without('registration')), 'Add a photo of your tricycle’s registration (OR/CR).');

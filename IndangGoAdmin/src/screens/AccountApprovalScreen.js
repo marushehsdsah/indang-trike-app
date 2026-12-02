@@ -7,7 +7,9 @@
 // the drivers an admin suspended. Until approved, a driver
 // cannot go online or get bookings. Tapping a driver opens their
 // review (DriverReviewScreen.js) to approve or decline a pending
-// driver, or unblock a suspended one.
+// driver, or unblock a suspended one. Each pending driver has a
+// line on how they compare with their TODA's list (LISTED in
+// components/RegisteredCheck.js).
 //
 // HOW TO EDIT:
 // - Drivers come from useAdminData('approvals'): the API in the
@@ -28,6 +30,7 @@ import StatusBadge from '../components/StatusBadge';
 import TopHeader from '../components/TopHeader';
 import LoadState, { RefreshError } from '../components/LoadState';
 import { AccountListSkeleton, SkeletonSwap } from '../components/Skeleton';
+import { LISTED } from '../components/RegisteredCheck';
 
 // The drivers' approval, as the API names it.
 const FILTERS = [
@@ -122,6 +125,13 @@ export default function AccountApprovalScreen({ navigation }) {
                       : `Signed up ${formatDate(item.joined)}`}
                   </Text>
                 </View>
+                {/* How they compare with their TODA's list (none from an older API). */}
+                {item.approval === 'Pending' && LISTED[item.listed] ? (
+                  <View style={styles.detailRow}>
+                    <Ionicons name={LISTED[item.listed].icon} size={12} color={LISTED[item.listed].color} />
+                    <Text style={[styles.listedText, { color: LISTED[item.listed].color }]} numberOfLines={1}>{LISTED[item.listed].label}</Text>
+                  </View>
+                ) : null}
                 {item.approval === 'Suspended' && item.terminationReason ? (
                   <Text style={styles.reasonText} numberOfLines={2}>Reason: {item.terminationReason}</Text>
                 ) : null}
@@ -249,6 +259,11 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.statusCancelled,
     marginTop: 4,
+  },
+  listedText: {
+    fontSize: 11,
+    fontWeight: '600',
+    flexShrink: 1,
   },
   chevron: {
     marginLeft: 8,

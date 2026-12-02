@@ -38,6 +38,8 @@ export default function RegisterScreen({ navigation }) {
   const [isSubmitting, setSubmitting] = useState(false);
   const [role, setRole] = useState('passenger');
   const [plate, setPlate] = useState('');
+  // The franchise (MTOP) number, for the admin to find the driver in the TODA's registered drivers.
+  const [franchiseNo, setFranchiseNo] = useState('');
   const [toda, setToda] = useState('');
   const [capacity, setCapacity] = useState('4');
   // A driver's document photos: kind -> { uri, data } (components/DocumentPhotos.js).
@@ -59,7 +61,7 @@ export default function RegisterScreen({ navigation }) {
 
   const form = {
     firstName, lastName, email, phone, password, confirmPassword, acceptedTerms: isChecked,
-    role, plate, toda, capacity: Number(capacity),
+    role, plate, toda, capacity: Number(capacity), franchiseNo,
     // Each photo as the JPEG data URL that is sent.
     documents: Object.fromEntries(Object.entries(documents).filter(([, photo]) => photo).map(([kind, photo]) => [kind, photo.data])),
   };
@@ -214,6 +216,8 @@ export default function RegisterScreen({ navigation }) {
 
         {role === 'driver' && <>
           <Field label={t('field.plate')} placeholder={t('field.platePlaceholder')} value={plate} onChangeText={setPlate} autoCapitalize="characters" maxLength={24} />
+          <Field label={t('field.franchise')} placeholder={t('field.franchisePlaceholder')} value={franchiseNo} onChangeText={setFranchiseNo}
+            autoCapitalize="characters" autoCorrect={false} maxLength={20} />
           <TodaPicker value={toda} onChange={setToda} />
           <Field label={t('field.capacity')} value={capacity} onChangeText={setCapacity} keyboardType="number-pad" maxLength={1} />
           <DocumentPhotos documents={documents} disabled={isSubmitting}

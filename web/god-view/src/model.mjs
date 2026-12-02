@@ -135,6 +135,57 @@ export const REPORT_PERIODS = [7, 14, 30];
 // Suspended. The decisions open to each, in the order their buttons show.
 export const DRIVER_ACTIONS = { Pending: ['approve', 'terminate', 'delete'], Approved: ['terminate', 'delete'], Suspended: ['unblock'] };
 
+// A compared field's mark on the TODA list check.
+const CHECK_MARKS = { match: 'Matches', close: 'Close', differs: 'Differs', none: 'Nothing to compare' };
+
+// How a driver compares with their TODA's list of registered drivers
+// (account.registered, indang-trike-backend/registeredDrivers.js), as their
+// account page shows it; a guide for the admin, who decides. Returns null when
+// there is nothing to show (an older API). tone: match, check, missing or none.
+export function registeredSummary(registered, account) {
+  if (!registered?.status) return null;
+  const { status, entry, checks, linked, candidates = [], toda, franchiseNo, listedToda } = registered;
+  const maybe = candidates.length ? ' The entries below may be theirs.' : '';
+  const heads = {
+    match: () => ['match', `On ${entry.toda}'s list`, `Franchise ${entry.franchiseNo}: the TODA, name and plate match what they signed up with.`],
+    check: () => ['check', 'On the list, but check the details', [
+      checks.toda === 'differs' && `It's on ${entry.toda}'s list, not ${toda || 'their TODA'}'s.`,
+      checks.name === 'close' && 'The name is close to the one on the list, not the same.',
+      checks.name === 'differs' && 'The name differs from the one on the list.',
+      checks.plate === 'differs' && 'The plate differs from the one on the list.',
+      checks.plate === 'none' && 'The list has no plate to compare.',
+      linked && !linked.self && 'Another account is already linked to this franchise.',
+    ].filter(Boolean).join(' ')],
+    otherToda: () => ['check', `On ${listedToda}'s list, not ${toda}'s`, `Franchise ${franchiseNo} is on another TODA's list. Ask the driver which TODA they belong to.`],
+    notListed: () => ['missing', `Not on ${toda}'s list`, `No entry has franchise ${franchiseNo}.${maybe}`],
+    noFranchise: () => ['none', 'No franchise number', `This driver signed up before the app asked for one.${maybe}`],
+    noList: () => ['none', toda ? `${toda}'s list isn't loaded yet` : 'No TODA list to check',
+      toda ? "There's nothing to compare with until the list is added." : "Their TODA isn't one of Indang's TODAs."],
+  };
+  if (!heads[status]) return null;
+  const [tone, title, detail] = heads[status]();
+  const compared = entry && checks ? [
+    { label: 'TODA', listed: entry.toda, signedUp: account?.toda || '', mark: checks.toda },
+    { label: 'Driver', listed: entry.driverName, signedUp: account?.name || '', mark: checks.name },
+    { label: 'Plate', listed: entry.plate || 'None on the list', signedUp: account?.plate || '', mark: checks.plate },
+  ].map(row => ({ ...row, markLabel: CHECK_MARKS[row.mark] || CHECK_MARKS.none, signedUp: row.mark === 'match' ? '' : row.signedUp })) : [];
+  const details = entry ? [['Franchise no.', entry.franchiseNo], ['Body no.', entry.bodyNo], ['Operator', entry.operatorName], ['Address', entry.address], ['Notes', entry.notes]]
+    .filter(([, value]) => value).map(([label, value]) => ({ label, value })) : [];
+  const link = !linked ? null : linked.self
+    ? { warning: false, text: 'Linked to this account when they were approved', at: linked.at || null }
+    : { warning: true, text: `Franchise ${entry.franchiseNo} is already linked to ${linked.name} (${linked.id}), ${String(linked.approval).toLowerCase()}. One tricycle can't have two driver accounts.`, at: null };
+  const reason = ({ name, plate }) => {
+    const text = [plate === 'match' ? 'same plate' : '', name === 'match' ? 'same name' : name === 'close' ? 'similar name' : ''].filter(Boolean).join(' and ');
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  };
+  return {
+    tone, title, detail, compared, details, link,
+    candidatesTitle: candidates.length ? `Possible matches on ${toda}'s list` : '',
+    candidates: candidates.map(candidate => ({ key: candidate.key, name: candidate.driverName,
+      detail: [`Franchise ${candidate.franchiseNo}`, candidate.plate && `Plate ${candidate.plate}`].filter(Boolean).join(' · '), reason: reason(candidate.checks || {}) })),
+  };
+}
+
 // Online accounts first, then by name.
 export function sortAccounts(accounts) {
   return [...accounts].sort((a, b) => Number(isOnline(b)) - Number(isOnline(a)) || a.name.localeCompare(b.name) || a.key.localeCompare(b.key));

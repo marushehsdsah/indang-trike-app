@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const { MESSAGE_RETENTION_DAYS } = require('../utils/chat');
 const { DRIVER_DOCUMENTS } = require('../utils/driverDocuments');
+const { REGISTERED_DRIVERS_COLLECTION } = require('../utils/registeredDrivers');
 
 function createModels(connection) {
   const { Schema } = mongoose;
@@ -12,6 +13,9 @@ function createModels(connection) {
     // offers passenger or driver.
     role: { type: String, enum: ['passenger', 'driver', 'admin', 'superadmin'], default: 'passenger' },
     plate: String, toda: String, capacity: { type: Number, default: 4 },
+    // The franchise (MTOP) number a driver signs up with (utils/registeredDrivers.js),
+    // for admins to find them in their TODA's registered drivers.
+    franchiseNo: String,
     // The one test driver who may switch TODAs from the profile, to check each
     // TODA's zone. Set only by scripts/create-toda-tester.js, never by the API.
     todaTester: { type: Boolean, default: false },
@@ -128,9 +132,35 @@ function createModels(connection) {
     image: { type: Buffer, required: true, select: false },
   }, { timestamps: true, bufferCommands: false });
   driverDocumentSchema.index({ userId: 1, kind: 1 }, { unique: true });
+  // A TODA's registered driver: one tricycle (franchise) from the TODA's
+  // list (utils/registeredDrivers.js), loaded by
+  // scripts/import-registered-drivers.js. The *Key fields are what searches
+  // and comparisons use. importBatch is the import that added the entry, so
+  // that import can be undone; createdBy/updatedBy say who added or last
+  // changed it ({ id: the staff account, or none for an import; name }).
+  // linkedUserId is the driver account an admin approved for this franchise
+  // (indang-trike-backend/registeredDrivers.js), with when and by whom; an
+  // import leaves it as it is.
+  const editor = { id: Schema.Types.ObjectId, name: String };
+  const registeredDriverSchema = new Schema({
+    toda: { type: String, required: true },
+    franchiseNo: { type: String, required: true }, franchiseKey: { type: String, required: true },
+    bodyNo: { type: String, default: '' }, plate: { type: String, default: '' }, plateKey: { type: String, default: '' },
+    driverName: { type: String, required: true }, driverKey: { type: String, required: true },
+    operatorName: { type: String, default: '' }, operatorKey: { type: String, default: '' },
+    address: { type: String, default: '' }, notes: { type: String, default: '' },
+    active: { type: Boolean, default: true },
+    importBatch: String, lastImportBatch: String, createdBy: editor, updatedBy: editor,
+    linkedUserId: Schema.Types.ObjectId, linkedAt: Date, linkedBy: editor,
+  }, { timestamps: true, bufferCommands: false, collection: REGISTERED_DRIVERS_COLLECTION });
+  // A franchise number is Indang's, so it is on one TODA's list only.
+  registeredDriverSchema.index({ franchiseKey: 1 }, { unique: true });
+  registeredDriverSchema.index({ toda: 1, driverKey: 1 });
+  registeredDriverSchema.index({ linkedUserId: 1 }, { sparse: true });
   const User = connection.model('User', userSchema);
   const FareSheet = connection.model('FareSheet', fareSheetSchema);
   const DriverDocument = connection.model('DriverDocument', driverDocumentSchema);
+  const RegisteredDriver = connection.model('RegisteredDriver', registeredDriverSchema);
   const Report = connection.model('Report', reportSchema);
   const Blocked = connection.model('Blocked', blockedSchema);
   const Session = connection.model('Session', sessionSchema);
@@ -139,7 +169,7 @@ function createModels(connection) {
   const ResetCode = connection.model('ResetCode', resetCodeSchema);
   const Rating = connection.model('Rating', ratingSchema);
   const Message = connection.model('Message', messageSchema);
-  return { User, Session, Ride, Rating, Message, EmailCode, ResetCode, Report, Blocked, FareSheet, DriverDocument };
+  return { User, Session, Ride, Rating, Message, EmailCode, ResetCode, Report, Blocked, FareSheet, DriverDocument, RegisteredDriver };
 }
 
 module.exports = { createModels };

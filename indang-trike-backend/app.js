@@ -94,7 +94,7 @@ async function createBackend({ mongoUri = process.env.MONGO_URL || 'mongodb://12
   // A photo the driver signed up with (license, registration or franchise),
   // for an admin who manages that driver. The admin middleware keeps it out of every cache.
   app.get('/api/admin/drivers/:id/documents/:kind', async (req, res) => res.type('image/jpeg').send(await admin.document(req.params.id, req.params.kind, req.adminAccess)));
-  app.post('/api/admin/drivers/:id/approve', async (req, res) => res.json(await admin.approve(req.params.id, req.adminAccess)));
+  app.post('/api/admin/drivers/:id/approve', async (req, res) => res.json(await admin.approve(req.params.id, req.adminAccess, req.user)));
   app.post('/api/admin/drivers/:id/decline', async (req, res) => res.json(await admin.decline(req.params.id, req.body, req.adminAccess)));
   app.post('/api/admin/drivers/:id/terminate', async (req, res) => res.json(await admin.terminate(req.params.id, req.body, req.adminAccess)));
   app.post('/api/admin/drivers/:id/delete', async (req, res) => res.json(await admin.remove(req.params.id, req.body, req.adminAccess)));

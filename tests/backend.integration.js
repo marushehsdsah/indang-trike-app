@@ -69,7 +69,7 @@ async function account(role = 'passenger', phoneOverride, { approved = true } = 
   const phone = phoneOverride || `0917${sequence++}`;
   const result = await signup({
     phone, password: 'strong-password', firstName: 'Test', lastName: role, email: `${phone}@example.com`, role,
-    ...(role === 'driver' ? { plate: `TEST-${sequence}`, toda: 'Test TODA', capacity: 4, documents: driverDocuments } : {}),
+    ...(role === 'driver' ? { plate: `TEST-${sequence}`, toda: 'Test TODA', capacity: 4, franchiseNo: `T-${sequence}`, documents: driverDocuments } : {}),
   });
   assert.equal(result.status, 201, JSON.stringify(result.body));
   if (role === 'driver' && approved) await approve(result.body.user.id);
@@ -354,6 +354,12 @@ test('the admin interface lists the accounts and trips in the database, for admi
 test('a driver who signs up gets no bookings until an admin approves them, and an admin can suspend, unblock or delete a driver', async () => {
   const passenger = await account(), phone = `0917${sequence++}`, email = `${phone}@example.com`;
   const form = { phone, password: 'strong-password', firstName: 'Nora', lastName: 'Driver', email, role: 'driver', plate: 'NEW-1', toda: 'Test TODA', capacity: 3, documents: driverDocuments };
+  // A driver gives the franchise (MTOP) number admins look up, before any code is sent.
+  for (const franchiseNo of [undefined, '', '#12', 'x'.repeat(21)]) {
+    assert.deepEqual(await request('/register/code', null, { ...form, franchiseNo }),
+      { status: 400, body: { error: 'Enter your franchise (MTOP) number, using letters, numbers and dashes only.' } }, String(franchiseNo));
+  }
+  form.franchiseNo = ' new-0012 ';
   const registered = await signup(form);
   assert.equal(registered.status, 201, JSON.stringify(registered.body));
   assert.equal(registered.body.user.pendingApproval, true);
@@ -380,7 +386,7 @@ test('a driver who signs up gets no bookings until an admin approves them, and a
   for (const [path, body] of [['/admin/approvals'], [`/admin/drivers/${id}`], [`/admin/drivers/${id}/approve`, {}]]) assert.equal((await request(path, driver.token, body)).status, 403, path);
   const listed = (await request('/admin/approvals', admin.token)).body.drivers.find((item) => item.key === id);
   assert.deepEqual({ ...listed, joined: typeof listed.joined }, { key: id, id: phone, name: 'Nora Driver', email, role: 'RIDER', status: 'Online', languageWarnings: 0, toda: 'Test TODA', plate: 'NEW-1',
-    approval: 'Pending', capacity: 3, joined: 'string', approvedAt: null, terminatedAt: null, terminationReason: '' });
+    approval: 'Pending', capacity: 3, franchiseNo: 'NEW-0012', joined: 'string', approvedAt: null, terminatedAt: null, terminationReason: '', listed: 'noList' });
   assert.equal((await request('/admin/dashboard', admin.token)).body.pendingDrivers, await backend.models.User.countDocuments({ role: 'driver', approval: 'pending' }));
   assert.ok((await request('/admin/overview', admin.token)).body.pendingDrivers >= 1, 'the count on the Accounts tab of God view');
   assert.equal((await request('/admin/accounts', admin.token)).body.accounts.find((item) => item.key === id).approval, 'Pending');
@@ -441,7 +447,7 @@ test('a driver who signs up gets no bookings until an admin approves them, and a
 
 test('an admin can decline a driver\'s registration, and the driver can sign up again with the same number and email', async () => {
   const phone = `0917${sequence++}`, email = `${phone}@example.com`;
-  const form = { phone, password: 'strong-password', firstName: 'Lea', lastName: 'Driver', email, role: 'driver', plate: 'TYPO-1', toda: 'Test TODA', capacity: 3, documents: driverDocuments };
+  const form = { phone, password: 'strong-password', firstName: 'Lea', lastName: 'Driver', email, role: 'driver', plate: 'TYPO-1', toda: 'Test TODA', capacity: 3, franchiseNo: '0444', documents: driverDocuments };
   const registered = await signup(form);
   assert.equal(registered.status, 201, JSON.stringify(registered.body));
   const id = registered.body.user.id;
@@ -563,9 +569,156 @@ test('an admin sees and manages only the drivers of their TODA, and a superadmin
   await request('/logout', superadmin.token, {});
 });
 
+test('a TODA list of registered drivers loads into its own collection, matched by franchise number, and an import can be undone', async () => {
+  const { planImport, applyImport, undoImport } = require('../indang-trike-backend/registeredDrivers');
+  const { RegisteredDriver } = backend.models;
+  assert.equal(RegisteredDriver.collection.collectionName, 'registered_toda_drivers_list');
+  await RegisteredDriver.deleteMany({});
+  const rows = [
+    { row: 2, toda: 'BCITODA', franchiseNo: '0010', bodyNo: '2030', plate: 'T294BD', driverName: 'Noel Abrenica', operatorName: 'Noel T. Abrenica', address: 'Banaba Cerca' },
+    { row: 3, toda: 'KITODA', franchiseNo: '0016', bodyNo: '214', plate: '612XGC', driverName: 'Ramil Buenafe', operatorName: 'Ramil Buenafe', address: 'Kayquit 1' },
+    { row: 4, toda: 'Test TODA', franchiseNo: '0099', driverName: 'Nobody' },
+    { row: 5, toda: 'ITODA', franchiseNo: '10', driverName: 'Same Franchise' },
+  ];
+  const by = { name: 'Import of test.csv' };
+  const first = await planImport(RegisteredDriver, rows);
+  assert.deepEqual([first.add.length, first.update.length, first.same.length], [2, 0, 0]);
+  assert.deepEqual(first.problems, [{ row: 4, message: '"Test TODA" is not one of Indang\'s TODAs' }, { row: 5, message: 'franchise 10 is already on row 2' }]);
+  assert.deepEqual(await applyImport(RegisteredDriver, first, { batch: 'import-1', by }), { added: 2, updated: 0 });
+  const saved = await RegisteredDriver.findOne({ franchiseKey: '16' }).lean();
+  assert.deepEqual([saved.toda, saved.franchiseNo, saved.driverName, saved.driverKey, saved.active, saved.importBatch, saved.createdBy.name],
+    ['KIMITODA', '0016', 'RAMIL BUENAFE', 'RAMIL BUENAFE', true, 'import-1', 'Import of test.csv']);
+
+  // The same list again changes nothing; a corrected row is updated, a new row added.
+  const again = await planImport(RegisteredDriver, rows.slice(0, 2));
+  assert.deepEqual([again.add.length, again.update.length, again.same.length], [0, 0, 2]);
+  assert.deepEqual(await applyImport(RegisteredDriver, again, { batch: 'import-2', by }), { added: 0, updated: 0 });
+  const fuller = await planImport(RegisteredDriver, [{ ...rows[0], plate: 'T294BE' }, rows[1], { row: 4, toda: 'ITODA', franchiseNo: '0005', driverName: 'Gerry Lacsamana' }]);
+  assert.deepEqual([fuller.add.length, fuller.update.length, fuller.same.length], [1, 1, 1]);
+  assert.deepEqual(await applyImport(RegisteredDriver, fuller, { batch: 'import-3', by }), { added: 1, updated: 1 });
+  const noel = await RegisteredDriver.findOne({ franchiseKey: '10' }).lean();
+  assert.deepEqual([noel.plate, noel.importBatch, noel.lastImportBatch], ['T294BE', 'import-1', 'import-3']);
+  // One franchise, one entry, even if written another way.
+  await assert.rejects(RegisteredDriver.create({ ...noel, _id: undefined, franchiseNo: '10' }), /duplicate key/);
+
+  // Undoing an import removes only what it added.
+  assert.deepEqual(await undoImport(RegisteredDriver, 'import-3'), { removed: 1 });
+  assert.deepEqual((await RegisteredDriver.find().sort({ franchiseKey: 1 }).lean()).map((entry) => entry.franchiseNo), ['0010', '0016']);
+  await RegisteredDriver.deleteMany({});
+});
+
+test('an admin sees how a driver compares with their TODA\'s list, and approving links the franchise to the account', async () => {
+  const { planImport, applyImport } = require('../indang-trike-backend/registeredDrivers');
+  const { RegisteredDriver, User } = backend.models;
+  await RegisteredDriver.deleteMany({});
+  const superadmin = (await request('/login', null, { phone: adminPhone, password: 'strong-password' })).body;
+  const admin = await staffAccount('admin', { toda: 'BCITODA' });
+  const created = [];
+  async function signUp(firstName, lastName, plate, franchiseNo) {
+    const phone = `0917${sequence++}`;
+    const result = await signup({ phone, password: 'strong-password', firstName, lastName, email: `${phone}@example.com`, role: 'driver', plate, toda: 'BCITODA', capacity: 4, franchiseNo, documents: driverDocuments });
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    created.push(result.body.user.id);
+    return { id: result.body.user.id, phone };
+  }
+  async function lookup(driver, token = admin.token) {
+    const result = await request(`/admin/drivers/${driver.id}`, token);
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    return result.body.driver.registered;
+  }
+  const listed = async (...drivers) => {
+    const shown = new Map((await request('/admin/approvals', admin.token)).body.drivers.map((driver) => [driver.key, driver.listed]));
+    return drivers.map((driver) => shown.get(driver.id));
+  };
+  const linkedTo = async (key) => (await RegisteredDriver.findOne({ franchiseKey: key }).lean()).linkedUserId;
+  const at = new Date(now).toISOString();
+
+  // Before BCITODA's list is loaded there is nothing to compare with.
+  const noel = await signUp('Noel', 'Abrenica', 'T294BD', '10');
+  assert.equal((await lookup(noel)).status, 'noList');
+  assert.deepEqual(await listed(noel), ['noList']);
+
+  await applyImport(RegisteredDriver, await planImport(RegisteredDriver, [
+    { row: 2, toda: 'BCITODA', franchiseNo: '0010', bodyNo: '2030', plate: 'T294BD', driverName: 'NOEL T. ABRENICA', operatorName: 'NOEL T. ABRENICA', address: 'BANABA CERCA' },
+    { row: 3, toda: 'BCITODA', franchiseNo: '0011', bodyNo: '2031', plate: 'N111AA', driverName: 'MARIO SANTOS', operatorName: 'LITO SANTOS', address: 'BANABA CERCA' },
+    { row: 4, toda: 'KITODA', franchiseNo: '0016', bodyNo: '214', plate: '612XGC', driverName: 'RAMIL BUENAFE', operatorName: 'RAMIL BUENAFE', address: 'KAYQUIT 1' },
+  ]), { batch: 'import-lookup', by: { name: 'Import of test.csv' } });
+
+  // On the list with the same name (its middle initial aside) and plate: a match.
+  const found = await lookup(noel);
+  assert.deepEqual({ ...found, entry: { ...found.entry, key: typeof found.entry.key } }, {
+    status: 'match', toda: 'BCITODA', franchiseNo: '10', listedToda: null, linked: null, candidates: [],
+    checks: { toda: 'match', name: 'match', plate: 'match' },
+    entry: { key: 'string', toda: 'BCITODA', franchiseNo: '0010', bodyNo: '2030', plate: 'T294BD', driverName: 'NOEL T. ABRENICA', operatorName: 'NOEL T. ABRENICA', address: 'BANABA CERCA', notes: '' },
+  });
+  // A franchise number not on the list, with the name and plate of an entry: that entry may be theirs.
+  const mario = await signUp('Mario', 'Santos', 'N111AA', '0099');
+  const missing = await lookup(mario);
+  assert.deepEqual([missing.status, missing.entry, missing.candidates.map((candidate) => [candidate.franchiseNo, candidate.checks])],
+    ['notListed', null, [['0011', { name: 'match', plate: 'match' }]]]);
+  // A franchise on another TODA's list: their admin is told whose TODA, not whose entry; a superadmin sees it.
+  const ramil = await signUp('Ramil', 'Buenafe', '612XGC', '16');
+  assert.deepEqual(await lookup(ramil), { status: 'otherToda', toda: 'BCITODA', franchiseNo: '16', listedToda: 'KIMITODA', entry: null, checks: null, linked: null, candidates: [] });
+  const seen = await lookup(ramil, superadmin.token);
+  assert.deepEqual([seen.status, seen.checks, seen.entry.driverName], ['check', { toda: 'differs', name: 'match', plate: 'match' }, 'RAMIL BUENAFE']);
+  assert.deepEqual(await listed(noel, mario, ramil), ['match', 'notListed', 'otherToda']);
+
+  // Approving links the franchise's entry to the account, saying who and when.
+  const approved = await request(`/admin/drivers/${noel.id}/approve`, admin.token, {});
+  assert.deepEqual([approved.status, approved.body.linked], [200, true], JSON.stringify(approved.body));
+  const entry = await RegisteredDriver.findOne({ franchiseKey: '10' }).lean();
+  assert.deepEqual([String(entry.linkedUserId), String(entry.linkedBy.id), entry.linkedBy.name, entry.linkedAt.toISOString()], [noel.id, admin.user.id, 'Staff Officer', at]);
+  assert.deepEqual((await lookup(noel)).linked, { self: true, at });
+
+  // A second account with the same franchise is flagged, and approving it links nothing.
+  const twin = await signUp('Noel', 'Abrenica', 'T294BD', '0010');
+  const flagged = await lookup(twin);
+  assert.deepEqual([flagged.status, flagged.linked], ['check', { self: false, at, key: noel.id, name: 'Noel Abrenica', id: noel.phone, approval: 'Approved' }]);
+  assert.deepEqual(await listed(twin), ['check']);
+  const second = await request(`/admin/drivers/${twin.id}/approve`, admin.token, {});
+  assert.deepEqual([second.status, second.body.linked], [200, false]);
+  assert.equal(String(await linkedTo('10')), noel.id, 'still the first account\'s');
+  // Deleting the first account frees the entry.
+  assert.equal((await request(`/admin/drivers/${noel.id}/delete`, admin.token, {})).status, 200);
+  assert.equal(await linkedTo('10'), undefined);
+  assert.equal((await lookup(twin)).status, 'match');
+
+  // A link to an account removed some other way counts for nothing, and is replaced on approval.
+  await RegisteredDriver.updateOne({ franchiseKey: '11' }, { $set: { linkedUserId: '0123456789abcdef01234567' } });
+  const marioAgain = await signUp('Mario', 'Santos', 'N111AA', '0011');
+  assert.deepEqual([(await lookup(marioAgain)).status, (await lookup(marioAgain)).linked], ['match', null]);
+  assert.equal((await request(`/admin/drivers/${marioAgain.id}/approve`, admin.token, {})).body.linked, true);
+  assert.equal(String(await linkedTo('11')), marioAgain.id);
+  // Suspending and unblocking keep the link; declining the registration frees it.
+  assert.equal((await request(`/admin/drivers/${marioAgain.id}/terminate`, admin.token, {})).status, 200);
+  assert.equal((await request(`/admin/drivers/${marioAgain.id}/unblock`, admin.token, {})).status, 200);
+  assert.equal((await lookup(marioAgain)).linked.self, true);
+  assert.equal((await request(`/admin/drivers/${marioAgain.id}/decline`, admin.token, {})).status, 200);
+  assert.equal(await linkedTo('11'), undefined);
+
+  // A driver from before sign-up asked for a franchise number: the entries that may be theirs.
+  const legacy = await signUp('Mario', 'Santos', 'X-1', '0098');
+  await User.updateOne({ _id: legacy.id }, { $unset: { franchiseNo: 1 } });
+  const old = await lookup(legacy);
+  assert.deepEqual([old.status, old.franchiseNo, old.candidates.map((candidate) => [candidate.franchiseNo, candidate.checks])],
+    ['noFranchise', '', [['0011', { name: 'match', plate: 'differs' }]]]);
+  assert.deepEqual(await listed(legacy), ['noFranchise']);
+
+  // God view's page for a driver shows their franchise number and the same check; a passenger's has none.
+  const page = (await request(`/admin/accounts/${twin.id}`, superadmin.token)).body.account;
+  assert.deepEqual([page.franchiseNo, page.registered.status, page.registered.entry.franchiseNo], ['0010', 'match', '0010']);
+  const passenger = await account();
+  const passengerPage = (await request(`/admin/accounts/${passenger.user.id}`, superadmin.token)).body.account;
+  assert.deepEqual([passengerPage.franchiseNo, passengerPage.registered], [undefined, undefined]);
+
+  await User.deleteMany({ _id: { $in: [...created, passenger.user.id, admin.user.id] } });
+  await RegisteredDriver.deleteMany({});
+  await request('/logout', superadmin.token, {});
+});
+
 test('a driver signs up with photos of their license, registration and franchise, which only admins can see', async () => {
   const phone = `0917${sequence++}`, email = `${phone}@example.com`;
-  const form = { phone, password: 'strong-password', firstName: 'Ana', lastName: 'Driver', email, role: 'driver', plate: 'DOC-1', toda: 'Test TODA', capacity: 4 };
+  const form = { phone, password: 'strong-password', firstName: 'Ana', lastName: 'Driver', email, role: 'driver', plate: 'DOC-1', toda: 'Test TODA', capacity: 4, franchiseNo: '0568' };
   assert.equal((await request('/register/code', null, form)).status, 200);
   const code = emailedCodes.get(email), tries = async () => (await backend.models.EmailCode.findOne({ email })).attempts;
   const attempt = (documents) => request('/register', null, { ...form, code, documents });
@@ -796,7 +949,7 @@ test('an Indang TODA driver is offered only trips that pick up inside its TODA\'
   const poblacion = place('Poblacion', 14.19558, 120.87956);
   const phone = `0917${sequence++}`;
   const registered = await signup({ phone, password: 'strong-password', firstName: 'Pulo', lastName: 'Driver',
-    email: `${phone}@example.com`, role: 'driver', plate: 'PCH-1', toda: 'pchti toda', capacity: 4, documents: driverDocuments });
+    email: `${phone}@example.com`, role: 'driver', plate: 'PCH-1', toda: 'pchti toda', capacity: 4, franchiseNo: '0799', documents: driverDocuments });
   assert.equal(registered.status, 201, JSON.stringify(registered.body));
   assert.equal(registered.body.user.toda, 'PCHTI-TODA', 'stored under the official name');
   await approve(registered.body.user.id);

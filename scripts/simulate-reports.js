@@ -45,7 +45,7 @@ async function call(path, token, body) {
 }
 async function account(phone, firstName, lastName, role = 'passenger') {
   const form = { phone, password: PASSWORD, firstName, lastName, email: `${firstName}.${lastName}@sim.indanggo.test`.toLowerCase().replaceAll(' ', ''), role,
-    ...(role === 'driver' ? { plate: `SIM ${phone.slice(-3)}`, toda: 'Simulation TODA', capacity: 4 } : {}) };
+    ...(role === 'driver' ? { plate: `SIM ${phone.slice(-3)}`, toda: 'Simulation TODA', capacity: 4, franchiseNo: `SIM-${phone.slice(-3)}` } : {}) };
   await call('/register/code', null, form);
   // A driver signs up with a photo of each document (utils/driverDocuments.js);
   // here a tiny placeholder JPEG stands in for each.

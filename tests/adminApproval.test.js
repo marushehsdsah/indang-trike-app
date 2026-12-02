@@ -41,7 +41,7 @@ mocks['./session'] = mocks['../session'] = admin('session.js');
 mocks['../useAdminData'] = admin('useAdminData.js');
 mocks['../formatDate'] = admin('formatDate.js');
 mocks['./Skeleton'] = mocks['../components/Skeleton'] = admin('components/Skeleton.js');
-for (const name of ['StatusBadge', 'LoadState', 'TopHeader', 'DriverDocuments']) mocks[`../components/${name}`] = admin(`components/${name}.js`);
+for (const name of ['StatusBadge', 'LoadState', 'TopHeader', 'DriverDocuments', 'RegisteredCheck']) mocks[`../components/${name}`] = admin(`components/${name}.js`);
 const TopHeader = mocks['../components/TopHeader'].default;
 const { AdminSession } = mocks['../session'];
 
@@ -279,6 +279,65 @@ test('Driver Review shows the photos of the driver\'s license, registration and 
   // Nor does a driver from a server without document photos, or the mock data.
   const before = await render(screen(api({ 'drivers/d1': { driver: pending } }).session));
   assert.ok(!texts(before.root).includes('Documents'));
+});
+
+// A driver's TODA List Check, as the API sends it (indang-trike-backend/registeredDrivers.js).
+const listed = { key: 'e25', toda: 'ITODA', franchiseNo: '0025', bodyNo: '048', plate: 'SIM 011', driverName: 'DANTE REYES', operatorName: 'ROSA REYES', address: 'POBLACION', notes: '' };
+const registered = (fields) => ({ status: 'match', toda: 'ITODA', franchiseNo: '0025', entry: listed, listedToda: null,
+  checks: { toda: 'match', name: 'match', plate: 'match' }, linked: null, candidates: [], ...fields });
+
+test('Driver Review shows how the driver compares with their TODA\'s list, as a guide', async () => {
+  const DriverReviewScreen = admin('screens/DriverReviewScreen.js').default;
+  const review = async (result) => {
+    reset({ name: 'DriverReview', params: { key: 'd1' } });
+    const server = api({ 'drivers/d1': { driver: { ...pending, franchiseNo: '0025', registered: result } } });
+    return texts((await render(withSession(server.session, React.createElement(DriverReviewScreen, { navigation, route: { params: { key: 'd1' } } })))).root);
+  };
+
+  // On the list, everything the same: the entry's details, nothing to check.
+  let shown = await review(registered());
+  for (const text of ['TODA List Check', 'On ITODA’s list', 'Franchise 0025: the TODA, name and plate match what they signed up with.',
+    'DANTE REYES', 'ROSA REYES', 'POBLACION', '048', 'A guide only: you decide. Compare the document photos too.']) assert.ok(shown.includes(text), text);
+  assert.ok(!shown.some((text) => text.startsWith('Signed up: ')), 'nothing differs');
+  assert.ok(shown.indexOf('TODA List Check') < shown.indexOf('Sign-up Details'), 'before the sign-up details');
+  assert.ok(shown.includes('Approve'), 'the admin still decides');
+
+  // Something differs: each difference says so, with what they signed up with.
+  shown = await review(registered({ status: 'check', entry: { ...listed, plate: 'K215MR' }, checks: { toda: 'match', name: 'close', plate: 'differs' } }));
+  assert.ok(shown.includes('On the list, but check the details'));
+  assert.ok(shown.includes('The name is close to the one on the list, not the same. The plate differs from the one on the list.'));
+  assert.ok(shown.includes('Signed up: SIM 011') && shown.includes('Signed up: Dante Reyes'));
+
+  // The franchise is already another account's.
+  shown = await review(registered({ status: 'check', linked: { self: false, at: null, key: 'd9', name: 'Dan Reyes', id: '09170000099', approval: 'Approved' } }));
+  assert.ok(shown.includes('Another account is already linked to this franchise.'));
+  assert.ok(shown.includes('Franchise 0025 is already linked to Dan Reyes (09170000099), approved. One tricycle can’t have two driver accounts.'));
+  shown = await review(registered({ linked: { self: true, at: '2026-11-20T02:00:00.000Z' } }));
+  assert.ok(shown.some((text) => /^Linked to this account on Nov 20, 2026/.test(text)));
+
+  // Not on the list: the entries that may be theirs.
+  shown = await review(registered({ status: 'notListed', entry: null, checks: null, candidates: [
+    { ...listed, key: 'e30', franchiseNo: '0030', checks: { name: 'match', plate: 'match' } }, { ...listed, key: 'e31', franchiseNo: '0031', plate: '', checks: { name: 'close', plate: 'differs' } }] }));
+  for (const text of ['Not on ITODA’s list', 'No entry has franchise 0025. The entries below may be theirs.', 'Possible matches on ITODA’s list',
+    'Franchise 0030 · Plate SIM 011', 'Same plate and same name', 'Franchise 0031', 'Similar name']) assert.ok(shown.includes(text), text);
+
+  // Other answers, each in a sentence.
+  assert.ok((await review(registered({ status: 'otherToda', entry: null, checks: null, listedToda: 'BCITODA' }))).includes('On BCITODA’s list, not ITODA’s'));
+  assert.ok((await review(registered({ status: 'noFranchise', entry: null, checks: null, franchiseNo: '' }))).includes('This driver signed up before the app asked for one.'));
+  assert.ok((await review(registered({ status: 'noList', entry: null, checks: null }))).includes('ITODA’s list isn’t loaded yet'));
+  // An older API sends none, and the card is left out.
+  assert.ok(!(await review(undefined)).includes('TODA List Check'));
+});
+
+test('Account Approval says under each pending driver how they compare with their TODA\'s list', async () => {
+  reset({ name: 'AccountApproval', params: {} });
+  const drivers = [{ ...pending, listed: 'match' }, { ...pending, key: 'd2', name: 'Rosa Mendoza', listed: 'notListed' }, { ...pending, key: 'd4', name: 'Old Server' }, { ...suspended, listed: 'match' }];
+  const AccountApprovalScreen = admin('screens/AccountApprovalScreen.js').default;
+  const tree = await render(withSession(api({ approvals: { drivers } }).session, React.createElement(AccountApprovalScreen, { navigation })));
+  const lines = texts(tree.root).filter((text) => /TODA list/.test(text) && text !== 'Check each driver against their TODA’s list of registered drivers. They can’t take bookings until you approve them.');
+  assert.deepEqual(lines, ['On the TODA list', 'Not on the TODA list'], 'none for a driver from an older API');
+  await press(tree.root, 'Suspended (1)');
+  assert.ok(!texts(tree.root).includes('On the TODA list'), 'only pending drivers');
 });
 
 test('each admin screen shows a shimmering skeleton while its first load runs, then its data or the error, and never on a later reload', async () => {

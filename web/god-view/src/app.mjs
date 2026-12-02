@@ -1,7 +1,7 @@
 import { API_BASE_URL } from './config.mjs';
 import { DRIVER_ACTIONS, REPORT_PERIODS, accountCounts, accountRole, cancellationLabel, filterAccounts, filterTrips, filterUsers, formatDistance, formatFare, formatPhone, isLive, isOnline, locationLabel, mapPeople, ratingLabel, roleCountLabel, routeSummary, languageWarningLabel, safetyReportLabel, sortAccounts, staffLabel, staffNote, statusLabel, snapshotTiming, tripOf,
   SPECIAL_CELLS, fareChanges, fareLabels, fareText, groupKeys, keepDrafts, parseFare, pesoDigits, sharedWith, sortTodas, todaGroups,
-  OTHER_TODAS, driverCounts, driverTodas, starRating, todaDrivers } from './model.mjs';
+  OTHER_TODAS, driverCounts, driverTodas, starRating, todaDrivers, registeredSummary } from './model.mjs';
 
 const $ = id => document.getElementById(id);
 const tokenKey = 'indanggo.god-view.session';
@@ -543,7 +543,7 @@ function renderProfile(account) {
   heading.append(text('span', account.name, 'profile-name'), text('span', online ? 'Online' : 'Offline', `status-pill ${online ? 'online' : 'offline'}`));
   if (account.approval && account.approval !== 'Approved') heading.append(text('span', account.approval === 'Pending' ? 'Pending approval' : account.approval, `status-pill ${account.approval.toLowerCase()}`));
   const copy = document.createElement('div'); copy.className = 'profile-copy';
-  const details = [formatPhone(account.id), account.email, kind === 'driver' ? [account.plate, account.toda].filter(Boolean).join(' · ') : '',
+  const details = [formatPhone(account.id), account.email, kind === 'driver' ? [account.plate, account.toda, account.franchiseNo && `Franchise ${account.franchiseNo}`].filter(Boolean).join(' · ') : '',
     account.joined ? `Joined ${shortDate(new Date(account.joined))}` : '', ratingLabel(account)];
   copy.append(text('span', `${kind === 'driver' ? 'DRIVER' : 'PASSENGER'} ACCOUNT`, `eyebrow ${kind}-text`), heading, text('p', details.filter(Boolean).join(' · '), 'muted'));
   if (account.terminatedAt) copy.append(text('p', `Suspended ${shortDate(new Date(account.terminatedAt))}${account.terminationReason ? ` · ${account.terminationReason}` : ''}`, 'outside-label'));
@@ -551,6 +551,9 @@ function renderProfile(account) {
     const button = text('button', 'Show on map', 'quiet'); button.type = 'button';
     button.addEventListener('click', () => showOnMap(account.key)); copy.append(button);
   }
+  // How a driver compares with their TODA's list, as a guide for the decision below.
+  const check = kind === 'driver' ? registeredCheck(registeredSummary(account.registered, account)) : null;
+  if (check) copy.append(check);
   // A driver's approval: check them against their TODA's list, then decide.
   const decisions = DRIVER_ACTIONS[account.approval] || [];
   if (decisions.length) {
@@ -565,6 +568,47 @@ function renderProfile(account) {
   }
   profile.replaceChildren(text('span', initials(account.name), `avatar large ${kind}`), copy);
   if (arrived) fadeIn(profile);
+}
+
+// The TODA list check on a driver's account page (model.mjs registeredSummary),
+// or null when there is none.
+function registeredCheck(summary) {
+  if (!summary) return null;
+  const box = document.createElement('section');
+  box.className = `registered-check ${summary.tone}`; box.setAttribute('aria-label', 'TODA list check');
+  box.append(text('span', 'TODA LIST CHECK', 'eyebrow'), text('p', summary.title, 'check-title'));
+  if (summary.detail) box.append(text('p', summary.detail, 'check-detail muted'));
+  if (summary.compared.length || summary.details.length) {
+    const rows = document.createElement('div'); rows.className = 'check-rows';
+    for (const row of summary.compared) {
+      const line = document.createElement('div'); line.className = 'check-row';
+      const value = text('span', row.listed, 'check-value');
+      if (row.signedUp) value.append(text('span', `Signed up: ${row.signedUp}`, 'check-signed'));
+      line.append(text('span', row.label, 'check-label'), value, text('span', row.markLabel, `check-mark ${row.mark}`));
+      rows.append(line);
+    }
+    for (const row of summary.details) {
+      const line = document.createElement('div'); line.className = 'check-row';
+      line.append(text('span', row.label, 'check-label'), text('span', row.value, 'check-value plain'));
+      rows.append(line);
+    }
+    box.append(rows);
+  }
+  if (summary.link) box.append(text('p', summary.link.at ? `${summary.link.text} on ${shortDate(new Date(summary.link.at))}.` : summary.link.text.replace(/([^.])$/, '$1.'),
+    summary.link.warning ? 'check-warning' : 'check-detail muted'));
+  if (summary.candidates.length) {
+    box.append(text('p', summary.candidatesTitle, 'check-subtitle'));
+    const list = document.createElement('ul'); list.className = 'check-candidates';
+    for (const candidate of summary.candidates) {
+      const item = document.createElement('li'), who = document.createElement('span');
+      who.append(text('strong', candidate.name), text('span', candidate.detail, 'check-signed'));
+      item.append(who, text('span', candidate.reason, 'check-mark close'));
+      list.append(item);
+    }
+    box.append(list);
+  }
+  box.append(text('p', 'A guide only: you decide. Compare the document photos in the app too.', 'small muted'));
+  return box;
 }
 
 // What each decision on a driver asks and says. Suspend and Delete ask for

@@ -2452,3 +2452,130 @@ input::placeholder{
     flex-basis:100%
   }
 }
+/* A driver's TODA list check (model.mjs registeredSummary) on their account
+   page: how they compare with their TODA's list of registered drivers. The
+   left edge says the result: green on the list, amber check the details, red
+   not on the list, grey nothing to compare. */
+.registered-check{
+  width:100%;
+  max-width:560px;
+  margin:12px 0 4px;
+  padding:12px 14px;
+  border:1px solid var(--line);
+  border-left:3px solid #9aa59f;
+  border-radius:10px;
+  background:white
+}
+.registered-check.match{
+  border-left-color:#1c825f
+}
+.registered-check.check{
+  border-left-color:#d07a2c
+}
+.registered-check.missing{
+  border-left-color:#b4443a
+}
+.registered-check p{
+  margin:0
+}
+.registered-check .check-title{
+  font-size:13px;
+  font-weight:650;
+  margin-top:4px
+}
+.registered-check.match .check-title{
+  color:#1c825f
+}
+.registered-check.check .check-title{
+  color:#a17836
+}
+.registered-check.missing .check-title{
+  color:#b4443a
+}
+.registered-check .check-detail{
+  font-size:12px;
+  line-height:1.5;
+  margin-top:2px
+}
+.registered-check .small{
+  margin-top:10px
+}
+.check-rows{
+  margin-top:10px
+}
+.check-row{
+  display:grid;
+  grid-template-columns:96px minmax(0,1fr) auto;
+  gap:12px;
+  align-items:baseline;
+  padding:6px 0;
+  border-top:1px solid var(--line);
+  font-size:12px
+}
+.check-label{
+  color:var(--muted)
+}
+.check-value{
+  font-weight:600;
+  overflow-wrap:anywhere
+}
+.check-value.plain{
+  grid-column:2 / 4
+}
+.check-signed{
+  display:block;
+  font-size:11px;
+  font-weight:400;
+  color:var(--muted)
+}
+.check-mark{
+  font-size:11px;
+  font-weight:650;
+  white-space:nowrap
+}
+.check-mark.match{
+  color:#1c825f
+}
+.check-mark.close{
+  color:#a17836
+}
+.check-mark.differs{
+  color:#b4443a
+}
+.check-mark.none{
+  color:var(--muted)
+}
+.registered-check .check-warning{
+  background:#fcebe8;
+  color:#b4443a;
+  border-radius:8px;
+  padding:8px 10px;
+  margin-top:10px;
+  font-size:12px;
+  line-height:1.5
+}
+.registered-check .check-subtitle{
+  font-size:12px;
+  font-weight:650;
+  margin-top:12px
+}
+.check-candidates{
+  list-style:none;
+  margin:4px 0 0;
+  padding:0
+}
+.check-candidates li{
+  display:flex;
+  justify-content:space-between;
+  align-items:baseline;
+  gap:12px;
+  padding:6px 0;
+  border-top:1px solid var(--line);
+  font-size:12px
+}
+@media(max-width:620px){
+  .check-row{
+    grid-template-columns:78px minmax(0,1fr) auto;
+    gap:8px
+  }
+}

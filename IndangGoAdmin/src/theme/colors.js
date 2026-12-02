@@ -17,6 +17,7 @@ const colors = {
   statusOngoing: '#2FA84F',     // green  - trip ongoing / account active
   statusCompleted: '#9AA0A6',   // gray   - trip completed
   statusCancelled: '#E5484D',   // red    - trip cancelled / account blocked
+  statusCancelledSoft: '#FDECEC', // light red - behind a warning (components/RegisteredCheck.js)
   statusPending: '#F5A623',     // orange - pending docs / idle
   statusVerified: '#2FA84F',    // green  - verified account
   statusBlocked: '#E5484D',     // red    - blocked account

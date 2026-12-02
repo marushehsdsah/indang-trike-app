@@ -1,5 +1,9 @@
 const { containsProfanity } = require('./profanity');
 const { DOCUMENT_MISSING, missingDocument } = require('./driverDocuments');
+const { franchiseNumber } = require('./registeredDrivers');
+
+// The form's message when a driver's franchise number is missing or not one; the server sends the same one.
+const FRANCHISE_MISSING = 'Enter your franchise (MTOP) number, using letters, numbers and dashes only.';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Names allow letters (including Ñ and accented letters) and spaces only.
@@ -41,6 +45,8 @@ function validateRegistration(form) {
   if (form.role === 'driver' && (!form.plate?.trim() || !form.toda?.trim() || !Number.isInteger(form.capacity) || form.capacity < 1 || form.capacity > 4)) {
     return 'Enter your plate, TODA, and capacity (1–4).';
   }
+  // The franchise (MTOP) number, which the admin looks up in the TODA's registered drivers.
+  if (form.role === 'driver' && !franchiseNumber(form.franchiseNo)) return FRANCHISE_MISSING;
   // A driver adds a photo of each document for the admin who approves them.
   if (form.role === 'driver' && missingDocument(form.documents)) return DOCUMENT_MISSING[missingDocument(form.documents)];
 
@@ -92,7 +98,7 @@ async function postRegistration(path, form, extra, { apiBaseUrl, fetchImpl = fet
         lastName: form.lastName.trim(),
         email: form.email.trim().toLowerCase(),
         role: form.role || 'passenger',
-        ...(form.role === 'driver' ? { plate: form.plate.trim().toUpperCase(), toda: form.toda.trim(), capacity: form.capacity } : {}),
+        ...(form.role === 'driver' ? { plate: form.plate.trim().toUpperCase(), toda: form.toda.trim(), capacity: form.capacity, franchiseNo: franchiseNumber(form.franchiseNo) } : {}),
         ...extra,
       }),
     });
@@ -132,4 +138,5 @@ module.exports = {
   sanitizeName,
   submitRegistration,
   validateRegistration,
+  FRANCHISE_MISSING,
 };

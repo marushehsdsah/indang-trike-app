@@ -326,3 +326,35 @@ test('the TODAs view shows ratings as "4.8 ★ (12)", lists other TODAs last, an
   assert.deepEqual(todaDrivers(toda, 'nobody'), []);
   assert.deepEqual(todaDrivers(null), []);
 });
+
+test('a driver\'s page says how they compare with their TODA\'s list, field by field', async () => {
+  const { registeredSummary } = await model();
+  const account = { name: 'Dante Reyes', toda: 'ITODA', plate: 'SIM 011' };
+  const entry = { key: 'e25', toda: 'ITODA', franchiseNo: '0025', bodyNo: '048', plate: 'K215MR', driverName: 'DANTE P. REYES', operatorName: 'ROSA REYES', address: '', notes: '' };
+  const result = (fields) => ({ status: 'match', toda: 'ITODA', franchiseNo: '0025', entry, listedToda: null, checks: { toda: 'match', name: 'match', plate: 'match' }, linked: null, candidates: [], ...fields });
+
+  const match = registeredSummary(result({ linked: { self: true, at: '2026-11-20T02:00:00.000Z' } }), account);
+  assert.deepEqual([match.tone, match.title, match.detail], ['match', "On ITODA's list", 'Franchise 0025: the TODA, name and plate match what they signed up with.']);
+  assert.deepEqual(match.compared.map(row => [row.label, row.listed, row.signedUp, row.markLabel]),
+    [['TODA', 'ITODA', '', 'Matches'], ['Driver', 'DANTE P. REYES', '', 'Matches'], ['Plate', 'K215MR', '', 'Matches']]);
+  assert.deepEqual(match.details, [{ label: 'Franchise no.', value: '0025' }, { label: 'Body no.', value: '048' }, { label: 'Operator', value: 'ROSA REYES' }], 'blank ones left out');
+  assert.deepEqual(match.link, { warning: false, text: 'Linked to this account when they were approved', at: '2026-11-20T02:00:00.000Z' });
+
+  const check = registeredSummary(result({ status: 'check', checks: { toda: 'match', name: 'close', plate: 'differs' },
+    linked: { self: false, at: null, key: 'd9', name: 'Dan Reyes', id: '09170000099', approval: 'Suspended' } }), account);
+  assert.deepEqual([check.tone, check.title], ['check', 'On the list, but check the details']);
+  assert.equal(check.detail, 'The name is close to the one on the list, not the same. The plate differs from the one on the list. Another account is already linked to this franchise.');
+  assert.deepEqual(check.compared.map(row => [row.signedUp, row.markLabel]), [['', 'Matches'], ['Dante Reyes', 'Close'], ['SIM 011', 'Differs']]);
+  assert.deepEqual(check.link, { warning: true, at: null, text: "Franchise 0025 is already linked to Dan Reyes (09170000099), suspended. One tricycle can't have two driver accounts." });
+
+  const missing = registeredSummary(result({ status: 'notListed', entry: null, checks: null,
+    candidates: [{ key: 'e30', franchiseNo: '0030', plate: 'SIM 011', driverName: 'DANTE REYES', checks: { name: 'match', plate: 'match' } }] }), account);
+  assert.deepEqual([missing.tone, missing.title, missing.detail, missing.compared, missing.details, missing.link],
+    ['missing', "Not on ITODA's list", 'No entry has franchise 0025. The entries below may be theirs.', [], [], null]);
+  assert.deepEqual([missing.candidatesTitle, missing.candidates], ["Possible matches on ITODA's list",
+    [{ key: 'e30', name: 'DANTE REYES', detail: 'Franchise 0030 · Plate SIM 011', reason: 'Same plate and same name' }]]);
+
+  assert.deepEqual(['noFranchise', 'noList'].map(status => registeredSummary(result({ status, entry: null, checks: null }), account).tone), ['none', 'none']);
+  assert.equal(registeredSummary(result({ status: 'noList', toda: null, entry: null, checks: null }), account).detail, "Their TODA isn't one of Indang's TODAs.");
+  assert.equal(registeredSummary(undefined, account), null, 'an older API sends none');
+});
