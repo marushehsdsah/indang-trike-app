@@ -25,7 +25,7 @@
     <section class="login-panel">
       <form id="login-form" class="login-card">
         <span class="eyebrow">SUPERADMIN ACCESS</span><h2>Welcome to God view</h2><p class="muted">Sign in with your IndangGO superadmin account.</p>
-        <label for="phone">Mobile number</label><input id="phone" name="phone" type="tel" autocomplete="username" placeholder="09XX XXX XXXX" required>
+        <label for="username">Username</label><input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="30" placeholder="Your superadmin username" required>
         <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Your app password" required>
         <p id="login-error" class="error-text" role="alert" hidden></p>
         <button id="sign-in" class="primary" type="submit">Open dashboard <span aria-hidden="true">↗</span></button>
@@ -87,7 +87,7 @@
       </div>
       <div id="accounts-skeleton" class="skeleton" role="status" aria-label="Loading accounts"></div>
       <table id="accounts-table" class="accounts-table" hidden>
-        <thead><tr><th scope="col">Account</th><th scope="col">Type</th><th scope="col">Mobile number</th><th scope="col">Vehicle</th><th scope="col">Status</th><th scope="col"><span class="search-label">Map</span></th></tr></thead>
+        <thead><tr><th scope="col">Account</th><th scope="col">Type</th><th scope="col">Mobile number or username</th><th scope="col">Vehicle</th><th scope="col">Status</th><th scope="col"><span class="search-label">Map</span></th></tr></thead>
         <tbody id="account-rows"></tbody>
       </table>
       <div id="accounts-empty" class="empty-state" hidden><span aria-hidden="true">◎</span><h3>Loading accounts</h3><p>Getting every driver, passenger and admin account.</p></div>

@@ -40,12 +40,45 @@ account in the database, not by a server setting (see
 [Superadmins and admins](god-view.md#superadmins-and-admins)). When moving from
 the old `GOD_VIEW_ADMIN_PHONES` list, seed a superadmin into the database (and
 give each existing admin account its TODA) right before deploying, so no one
-is locked out. A superadmin is a new account on a mobile number no other
-account uses, with no email; the accounts on that list stay as they are. Then
+is locked out. A superadmin is a new account with a username and no email
+(`scripts/staff-account.js create`); the accounts on that list stay as they are. Then
 delete the variable from the API service. The dashboard is a
 separate Render Static Site (`indanggo-god-view` in `render.yaml`); see
 [God view](god-view.md) for creating it and the mobile app rollout. The local
 `.env.backend` file is not uploaded.
+
+### Staff usernames: updating from before them
+
+Staff (admins and superadmins) log in with a username, not their mobile
+number ([Superadmins and admins](god-view.md#superadmins-and-admins)). When
+deploying that update over a database whose staff have none yet, keep them
+from being locked out:
+
+1. **Before pushing**, give every staff account its username in the
+   production database. With production's `MONGO_URL` in `.env.backend` (or
+   the environment) for this only:
+
+   ```sh
+   node scripts/staff-account.js list
+   node scripts/staff-account.js set-username 09171234567 alitoda.admin --apply
+   ```
+
+   Each run names the database first; without `--apply` nothing is written.
+   This is safe while the old server runs: it ignores the new field, and the
+   script builds no indexes. If the connection times out with
+   `queryTxt ETIMEOUT`, the network's DNS cannot look up Atlas addresses; use
+   another DNS (for example 8.8.8.8) for that command.
+2. **Push.** The server swaps the old mobile number index (unique across every
+   account) for one that skips accounts without a number when it starts, so
+   staff accounts may have none. Then redeploy God view, and build and share
+   the new app: the old app's login field takes digits only, so staff need
+   the new one. Passengers and drivers on the old app are not affected.
+3. **Tell each staff member their username.** `list` shows any account still
+   without one. New staff accounts are made with `create` (no number needed).
+
+To roll back to the code from before usernames, first put the old index
+back: in Atlas, drop the `users` index `phone_1` and create it again as
+`{ phone: 1 }`, unique. That works only while every account has a number.
 
 ## 3. App: standalone APK
 

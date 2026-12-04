@@ -8,6 +8,7 @@ const { createBrevoMailer } = require('../indang-trike-backend/mailer');
 function fakeModels() {
   const matches = (doc, query) => Object.entries(query).every(([key, value]) => {
     if (value?.$in) return value.$in.includes(doc[key]);
+    if (value?.$nin) return !value.$nin.includes(doc[key]);
     if (value?.$gt) return doc[key] > value.$gt;
     if (value?.$lt !== undefined) return doc[key] < value.$lt;
     return doc[key] === value;

@@ -5,17 +5,19 @@
 // request, so the saved copy only ever shows the user their own data.
 
 const { ASSIGNED_STATUSES } = require('./rideState');
-
-// Sessions last 7 days from login (see indang-trike-backend/auth.js).
-const SESSION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+// A login lasts 30 days from its last use (utils/session.js); the server
+// sends its current end with every state (sessionExpiresAt).
+const { SESSION_LIFETIME_MS } = require('./session');
 const CACHED_HISTORY_LIMIT = 50;
 // A trip in town ends well within this; a saved one older than this most
 // likely ended while the app was closed, so it is not reopened as ongoing.
 const SAVED_RIDE_MAX_AGE_MS = 3 * 60 * 60 * 1000;
 
-// A session restored from before this cache existed has no known expiry. It
-// was valid when last verified and lasts at most 7 days from login, so it
-// cannot outlive verification + 7 days.
+// The login's end as the server last gave it (at login, or sessionExpiresAt
+// with each state). A session restored from before this cache existed has
+// no known end: it was valid when last verified and lasts at most
+// SESSION_LIFETIME_MS from its last use, so it cannot outlive verification
+// plus that.
 function getSessionExpiry({ loginExpiresAt, cachedExpiresAt, verifiedAt }) {
   const login = typeof loginExpiresAt === 'string' ? Date.parse(loginExpiresAt) : loginExpiresAt;
   if (Number.isFinite(login)) return login;

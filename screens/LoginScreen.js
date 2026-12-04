@@ -58,17 +58,18 @@ export default function LoginScreen({ navigation }) {
           <View style={styles.card}>
             <Text style={TYPE.title}>{t('login.welcome')}</Text>
             <Text style={[TYPE.bodyMuted, styles.cardSub]}>{t('login.cardIntro', { area: SERVICE_AREA_NAME })}</Text>
+            {/* A mobile number for passengers and drivers, a username for staff
+                (utils/username.js): one with a letter is a username. */}
             <Field
-              label={t('field.phone')}
-              icon="phone-outline"
-              placeholder="09123456789"
-              keyboardType="number-pad"
+              label={t('login.account')}
+              icon="account-outline"
+              placeholder={t('login.accountPlaceholder')}
               autoCapitalize="none"
               autoCorrect={false}
-              textContentType="telephoneNumber"
-              maxLength={11}
+              textContentType="username"
+              maxLength={30}
               value={account}
-              onChangeText={(text) => { setAccount(text.replace(/\D/g, '').slice(0, 11)); setError(null); }}
+              onChangeText={(text) => { setAccount(text.replace(/\s/g, '').slice(0, 30)); setError(null); }}
             />
             <Field
               label={t('field.password')}
@@ -81,7 +82,8 @@ export default function LoginScreen({ navigation }) {
               onChangeText={(text) => { setPassword(text); setError(null); }}
               style={styles.lastField}
             />
-            <Pressable onPress={() => navigation.replace('ForgotPassword', { phone: account })} accessibilityRole="button" hitSlop={{ top: 12, bottom: 12 }}
+            {/* Forgot password is for mobile numbers; a username typed here is not carried over. */}
+            <Pressable onPress={() => navigation.replace('ForgotPassword', { phone: /[a-z]/i.test(account) ? '' : account })} accessibilityRole="button" hitSlop={{ top: 12, bottom: 12 }}
               style={({ pressed }) => [styles.forgot, pressed && styles.pressed]}>
               <Text style={[TYPE.captionStrong, styles.link]}>{t('login.forgotPassword')}</Text>
             </Pressable>

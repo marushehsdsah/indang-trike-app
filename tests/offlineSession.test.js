@@ -2,9 +2,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { CACHED_HISTORY_LIMIT, SAVED_RIDE_MAX_AGE_MS, SESSION_LIFETIME_MS, canOpenOffline, getSessionExpiry, rideToSave, savedRide, trimHistory } = require('../utils/offlineSession');
 
-test('a session expires when the server said it would, or 7 days after it was last verified', () => {
+test('a session expires when the server said it would, or 30 days after it was last verified', () => {
   const verifiedAt = Date.parse('2026-10-01T00:00:00Z');
+  assert.equal(SESSION_LIFETIME_MS, 30 * 24 * 60 * 60 * 1000);
   assert.equal(getSessionExpiry({ loginExpiresAt: '2026-10-05T00:00:00Z', cachedExpiresAt: 1, verifiedAt }), Date.parse('2026-10-05T00:00:00Z'));
+  // The end the server moved on as the app was used replaces the one saved before.
+  assert.equal(getSessionExpiry({ loginExpiresAt: '2026-10-31T00:00:00Z', cachedExpiresAt: Date.parse('2026-10-08T00:00:00Z'), verifiedAt }), Date.parse('2026-10-31T00:00:00Z'));
   assert.equal(getSessionExpiry({ loginExpiresAt: null, cachedExpiresAt: 1234, verifiedAt }), 1234);
   assert.equal(getSessionExpiry({ verifiedAt }), verifiedAt + SESSION_LIFETIME_MS);
 });

@@ -116,6 +116,19 @@ test('the Accounts view lists every passenger and driver, online first, filtered
   assert.equal(formatPhone('+639171234567'), '+639171234567', 'anything else is shown as stored');
 });
 
+test('staff are shown and found by the username they log in with, everyone else by their mobile number', async () => {
+  const { accountLogin, filterAccounts } = await model();
+  const accounts = [
+    { key: 'p1', id: '09171234567', name: 'Ana Cruz', email: '', role: 'PASSENGER', status: 'Offline' },
+    { key: 's1', id: '09191234567', name: 'Pilot Super', email: '', role: 'SUPERADMIN', status: 'Offline', username: 'pilot.super' },
+    { key: 'a1', id: '', name: 'Toda Officer', email: '', role: 'ADMIN', status: 'Online', toda: 'BCITODA', username: 'bci.officer' },
+    { key: 'a2', id: '09201234567', name: 'Old Officer', email: '', role: 'ADMIN', status: 'Offline', toda: 'ITODA', username: '' },
+  ];
+  assert.deepEqual(accounts.map(accountLogin), ['0917 123 4567', 'Username: pilot.super', 'Username: bci.officer', 'No username yet']);
+  assert.deepEqual(filterAccounts(accounts, 'all', 'all', 'BCI.OFF').map((account) => account.key), ['a1']);
+  assert.deepEqual(filterAccounts(accounts, 'all', 'all', 'pilot.super').map((account) => account.key), ['s1']);
+});
+
 test('the Accounts view\'s Admins filter lists the superadmins and the admins of each TODA', async () => {
   const { accountCounts, accountRole, filterAccounts, roleCountLabel, staffLabel, staffNote } = await model();
   const accounts = [

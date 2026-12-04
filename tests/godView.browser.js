@@ -46,11 +46,11 @@ async function main() {
       return socket;
     }
     // A superadmin and an admin of one TODA, as only the database makes them;
-    // a superadmin has no email.
+    // a superadmin has no email. Staff log in with a username, never their number.
     const superadmin = await account('09179999991', 'passenger', 'Admin');
-    await backend.models.User.updateOne({ _id: superadmin.user.id }, { $set: { role: 'superadmin', email: '' } });
+    await backend.models.User.updateOne({ _id: superadmin.user.id }, { $set: { role: 'superadmin', email: '', username: 'pilot.admin' } });
     const todaAdmin = await account('09179999997', 'passenger', 'Toda');
-    await backend.models.User.updateOne({ _id: todaAdmin.user.id }, { $set: { role: 'admin', toda: 'BCITODA' } });
+    await backend.models.User.updateOne({ _id: todaAdmin.user.id }, { $set: { role: 'admin', toda: 'BCITODA', username: 'bci.officer' } });
     const driver = await account('09179999992', 'driver', 'Alex');
     const passenger = await account('09179999993', 'passenger', 'Bea');
     const missing = await account('09179999994', 'passenger', 'Missing');
@@ -68,18 +68,25 @@ async function main() {
     await page.goto(`${siteUrl}/`);
     await page.screenshot({ path: '/tmp/indang-god-view-login.png', fullPage: true });
     assert.equal(await page.locator('#login .brand').textContent(), 'IndangGO', 'the sign-in title is the wordmark alone');
-    // Ordinary app credentials cannot open the admin dashboard.
-    await page.locator('#phone').fill('09179999992');
+    // God view asks for a username: a driver's number and password open nothing.
+    assert.equal(await page.locator('label[for=username]').textContent(), 'Username');
+    await page.locator('#username').fill('09179999992');
     await page.locator('#password').fill('pilot-test-password');
     await page.locator('#sign-in').click();
-    await page.locator('#login-error').filter({ hasText: 'does not have admin access' }).waitFor();
+    await page.locator('#login-error').filter({ hasText: 'Invalid username or password.' }).waitFor();
+    // Nor can a superadmin's own number.
+    await page.locator('#username').fill('09179999991');
+    await page.locator('#password').fill('pilot-test-password');
+    await page.locator('#sign-in').click();
+    await page.locator('#login-error').filter({ hasText: 'Invalid username or password.' }).waitFor();
+    assert.equal(await page.locator('#dashboard').isVisible(), false);
     // Nor can a TODA's admin, who works in the app instead.
-    await page.locator('#phone').fill('09179999997');
+    await page.locator('#username').fill('bci.officer');
     await page.locator('#password').fill('pilot-test-password');
     await page.locator('#sign-in').click();
     await page.locator('#login-error').filter({ hasText: 'God view is for superadmins' }).waitFor();
     assert.equal(await page.locator('#dashboard').isVisible(), false);
-    await page.locator('#phone').fill('09179999991');
+    await page.locator('#username').fill('Pilot.Admin');
     await page.locator('#password').fill('pilot-test-password');
     const mapData = page.waitForResponse((response) => response.url().endsWith('/api/admin/map'));
     await page.locator('#sign-in').click();
@@ -346,7 +353,7 @@ async function main() {
     await page.locator('.view-tab[data-view=reports]').click();
     const reportRow = page.locator('#report-rows tr', { hasText: 'Left without paying' });
     await reportRow.getByRole('button', { name: /^Uphold/ }).waitFor();
-    const otherTab = await request('/login', { phone: '09179999991', password: 'pilot-test-password' });
+    const otherTab = await request('/login', { username: 'pilot.admin', password: 'pilot-test-password' });
     await request(`/admin/reports/${pendingReport._id}/dismiss`, {}, otherTab.token);
     page.once('dialog', (dialog) => dialog.accept());
     await reportRow.getByRole('button', { name: /^Uphold/ }).click();
@@ -477,7 +484,7 @@ async function main() {
     assert.equal(await page.locator('.view-tab[aria-current=page]').textContent(), 'Accounts');
     // Fares: each TODA's fares. Changes wait until the admin saves and
     // confirms; then new bookings are charged them.
-    const adminSession = await request('/login', { phone: '09179999991', password: 'pilot-test-password' });
+    const adminSession = await request('/login', { username: 'pilot.admin', password: 'pilot-test-password' });
     const purok3Key = 'area/bancod-purok-3/special/poblacion/night';
     await page.locator('.view-tab[data-view=fares]').click();
     await page.locator('#toda-list .toda-row').first().waitFor();
@@ -592,10 +599,20 @@ async function main() {
     assert.equal(await backend.models.FareSheet.countDocuments({ 'prices.area/bancod-purok-1/special/poblacion/night': { $exists: true } }), 0, 'the unsaved fare was not saved');
     // The next admin to sign in starts with no typed fares.
     assert.equal(await page.locator('#fares-badge').isVisible(), false);
-    await page.locator('#phone').fill('09179999991');
+    await page.locator('#username').fill('pilot.admin');
     await page.locator('#password').fill('pilot-test-password');
     await page.locator('#sign-in').click();
     await page.locator('#dashboard').waitFor({ state: 'visible' });
+    // The login is kept in the browser: reopened with only what the browser
+    // keeps after it closes (a tab's own storage is gone), it opens signed in.
+    const kept = await page.evaluate(() => localStorage.getItem('indanggo.god-view.session'));
+    assert.match(kept, /^[a-f0-9]{64}$/);
+    const reopenedBrowser = await browser.newContext({ storageState: await page.context().storageState(), viewport: { width: 1440, height: 1000 } });
+    const reopened = await reopenedBrowser.newPage();
+    await reopened.goto(`${siteUrl}/`);
+    await reopened.locator('#dashboard').waitFor({ state: 'visible' });
+    assert.equal(await reopened.locator('#login').isVisible(), false);
+    await reopenedBrowser.close();
     await page.locator('#special-table tbody').first().waitFor();
     assert.equal(await page.locator('#fare-savebar').isVisible(), false);
     assert.equal(await page.locator('#special-table [data-fare-key$="/night"]').first().inputValue(), '35');
@@ -608,6 +625,7 @@ async function main() {
     assert.equal(await page.locator('#driver-rows tr').count(), 0);
     assert.equal(await page.locator('#history-rows tr').count(), 0);
     assert.equal(await page.evaluate(() => sessionStorage.getItem('indanggo.god-view.session')), null);
+    assert.equal(await page.evaluate(() => localStorage.getItem('indanggo.god-view.session')), null, 'Sign out forgets the kept login');
     assert.deepEqual(errors, []);
     console.log('Browser checks passed: separate-origin site, full-size map, places layer, requested/to-passenger/trip lines, merged trip marker, access control, real GPS markers, missing/stale GPS, safe text, role/search filters, all accounts online and offline, trip histories and their periods, driver trip records as a PDF, cancelling a trip, driver approval, TODA drivers and their ratings, changing TODA fares, disconnect/reconnect, responsive layout and logout.');
   } finally {

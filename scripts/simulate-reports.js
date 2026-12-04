@@ -23,6 +23,8 @@ const MONGO = process.env.SIM_MONGO_URL || 'mongodb://127.0.0.1:27017/indang_rep
 // Simulation-only accounts. Every one shares this password.
 const PASSWORD = 'simulation-only';
 const ADMIN_PHONE = '09170000001';
+// Staff log in with a username, never their number (utils/username.js).
+const ADMIN_USERNAME = 'sim.admin';
 const DAY = 24 * 60 * 60 * 1000;
 const PLACEHOLDER_JPEG = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0]).toString('base64')}`;
 
@@ -98,7 +100,7 @@ async function main() {
   // Signed up like anyone, then made a superadmin with no email, as only the
   // database can.
   const admin = await account(ADMIN_PHONE, 'Pilot', 'Admin');
-  await backend.models.User.updateOne({ _id: admin.user.id }, { $set: { role: 'superadmin', email: '' } });
+  await backend.models.User.updateOne({ _id: admin.user.id }, { $set: { role: 'superadmin', email: '', username: ADMIN_USERNAME } });
   const [dante, rosa] = [await account('09170000011', 'Dante', 'Reyes', 'driver'), await account('09170000012', 'Rosa', 'Mendoza', 'driver')];
   // Drivers who sign up wait for an admin's approval before taking bookings.
   for (const driver of [dante, rosa]) await call(`/admin/drivers/${driver.user.id}/approve`, admin.token, {});
@@ -151,7 +153,7 @@ async function main() {
   for (const driver of [dante, rosa]) { driver.socket?.disconnect(); }
 
   console.log(`\nSimulation API: ${base}  (database: ${backend.models.User.db.name})`);
-  console.log(`God view superadmin: ${ADMIN_PHONE} / ${PASSWORD}`);
+  console.log(`God view superadmin: username ${ADMIN_USERNAME} / ${PASSWORD}`);
   console.log(`Passengers: Pedro ${pedro.phone}, Maria ${maria.phone}, Juan ${juan.phone}, Ana ${ana.phone} (same password)`);
   console.log('Build God view against it:  cd web/god-view && GOD_VIEW_API_URL=http://localhost:4100 npm start');
   console.log('Ctrl+C stops the simulation.\n');

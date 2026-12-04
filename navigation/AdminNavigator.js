@@ -25,8 +25,8 @@ const Stack = createNativeStackNavigator();
 export default function AdminNavigator() {
   const { user, signOut, request, token } = useApp();
   const name = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || 'Admin';
-  // The mobile number the admin logs in with, as they type it (09…).
-  const adminId = user?.phone?.replace(/^\+63/, '0') || '';
+  // The username the admin logs in with (utils/username.js); staff do not log in with a number.
+  const adminId = user?.username || '';
   const superadmin = user?.role === 'superadmin';
   // An admin's TODA ('' while none is assigned); none for a superadmin.
   const toda = superadmin ? null : user?.toda || '';

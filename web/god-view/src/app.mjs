@@ -1,5 +1,5 @@
 import { API_BASE_URL } from './config.mjs';
-import { DRIVER_ACTIONS, REPORT_PERIODS, accountCounts, accountRole, cancellationLabel, filterAccounts, filterTrips, filterUsers, formatDistance, formatFare, formatPhone, isLive, isOnline, locationLabel, mapPeople, ratingLabel, roleCountLabel, routeSummary, languageWarningLabel, safetyReportLabel, sortAccounts, staffLabel, staffNote, statusLabel, snapshotTiming, tripOf,
+import { DRIVER_ACTIONS, REPORT_PERIODS, accountCounts, accountLogin, accountRole, cancellationLabel, filterAccounts, filterTrips, filterUsers, formatDistance, formatFare, formatPhone, isLive, isOnline, locationLabel, mapPeople, ratingLabel, roleCountLabel, routeSummary, languageWarningLabel, safetyReportLabel, sortAccounts, staffLabel, staffNote, statusLabel, snapshotTiming, tripOf,
   SPECIAL_CELLS, fareChanges, fareLabels, fareText, groupKeys, keepDrafts, parseFare, pesoDigits, sharedWith, sortTodas, todaGroups,
   OTHER_TODAS, driverCounts, driverTodas, starRating, todaDrivers, registeredSummary } from './model.mjs';
 
@@ -36,7 +36,12 @@ const routeFor = (user) => user && (snapshot?.routes || []).find(route => route.
 const visibleRoutes = (users) => { const ids = new Set(users.map(user => user.id)); return (snapshot?.routes || []).filter(route => ids.has(route.driverId) || ids.has(route.passengerId)); };
 const text = (tag, value, className = '') => { const node = document.createElement(tag); node.textContent = value; node.className = className; return node; };
 const initials = name => name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase();
-function storeToken(value) { token = value; try { value ? sessionStorage.setItem(tokenKey, value) : sessionStorage.removeItem(tokenKey); } catch {} }
+// The login is kept in this browser, past closing the tab, until Sign out or
+// until it ends (30 days unused). One kept only for the tab, as before, is moved over.
+function storeToken(value) {
+  token = value;
+  try { value ? localStorage.setItem(tokenKey, value) : localStorage.removeItem(tokenKey); sessionStorage.removeItem(tokenKey); } catch {}
+}
 // The top bar's "Administrator · <name>": the signed-in account's full name.
 function showAdminName(user) { $('admin-name').textContent = [user?.firstName, user?.lastName].map(part => (part || '').trim()).filter(Boolean).join(' '); }
 function showError(id, message) { $(id).textContent = message; $(id).hidden = !message; }
@@ -466,7 +471,7 @@ function accountRow(account) {
     : [text('span', kind === 'driver' ? 'Driver' : 'Passenger', `role-tag ${kind}`)];
   if (account.approval && account.approval !== 'Approved') type.push(text('span', account.approval, `status-pill ${account.approval.toLowerCase()}`));
   row.append(cell('cell-who', who), cell('cell-type', ...type),
-    cell('cell-phone', formatPhone(account.id)), cell(`cell-vehicle${kind === 'driver' ? '' : ' is-empty'}`, ...vehicle), cell('cell-status', ...status), cell('cell-action', ...action));
+    cell('cell-phone', accountLogin(account)), cell(`cell-vehicle${kind === 'driver' ? '' : ' is-empty'}`, ...vehicle), cell('cell-status', ...status), cell('cell-action', ...action));
   return row;
 }
 
@@ -1103,7 +1108,8 @@ $('login-form').addEventListener('submit', async event => {
   $('sign-in').disabled = true; $('login-progress').hidden = false; showError('login-error', '');
   let candidate;
   try {
-    candidate = await request('/login', { auth: '', body: { phone: $('phone').value, password: $('password').value } });
+    // Superadmins log in with their username (utils/username.js), not a mobile number.
+    candidate = await request('/login', { auth: '', body: { username: $('username').value, password: $('password').value } });
     const requestStarted = Date.now();
     const data = await request('/admin/overview', { auth: candidate.token });
     if (run !== generation) return;
@@ -1183,7 +1189,7 @@ setInterval(() => { if (snapshot && !document.hidden) {
 } }, 1000);
 fillSkeleton('people-skeleton', 6, true); fillSkeleton('accounts-skeleton', 6, true);
 fillSkeleton('reports-skeleton', 4, false); fillSkeleton('history-skeleton', 5, false);
-try { token = sessionStorage.getItem(tokenKey) || ''; } catch {}
+try { const kept = localStorage.getItem(tokenKey) || sessionStorage.getItem(tokenKey) || ''; if (kept) storeToken(kept); } catch {}
 if (token) {
   $('login').hidden = true; $('dashboard').hidden = false; refresh(); loadReports();
   // A reload keeps the session but not the name: ask the API whose it is.

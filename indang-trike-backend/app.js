@@ -3,7 +3,7 @@ const cors = require('cors');
 const mongoose = require('mongoose');
 const { createServer } = require('node:http');
 const { Server } = require('socket.io');
-const { createModels } = require('./models');
+const { createModels, relaxPhoneIndex } = require('./models');
 const { createAuth } = require('./auth');
 const { createDispatch } = require('./dispatch');
 const { createAdmin, adminAccess, managesDriver } = require('./admin');
@@ -18,6 +18,7 @@ const SERVICE_AREA_PLACES = require('../assets/places/service-area-places.json')
 
 async function createBackend({ mongoUri = process.env.MONGO_URL || 'mongodb://127.0.0.1:27017/indang_trike_db', clock = Date.now, dispatchOptions, sendEmail = createBrevoMailer() } = {}) {
   const connection = await mongoose.createConnection(mongoUri, { serverSelectionTimeoutMS: 5000 }).asPromise();
+  await relaxPhoneIndex(connection);
   const models = createModels(connection);
   await Promise.all(Object.values(models).map((model) => model.init()));
   // Drops the code collections' earlier cleanup index on expiresAt, which let a
@@ -53,7 +54,7 @@ async function createBackend({ mongoUri = process.env.MONGO_URL || 'mongodb://12
   app.use(express.json({ limit: '32kb' }));
   const attempts = new Map();
   app.use(['/api/register', '/api/login', '/api/password'], (req, res, next) => {
-    const key = `${req.ip}:${req.baseUrl}:${String(req.body?.phone).slice(0, 30)}`;
+    const key = `${req.ip}:${req.baseUrl}:${String(req.body?.phone ?? req.body?.username).slice(0, 30)}`;
     const previous = attempts.get(key), entry = previous && previous.until > clock() ? previous : { count: 0, until: clock() + 300000 };
     entry.count += 1; attempts.set(key, entry);
     if (attempts.size > 10000) for (const [id, value] of attempts) { if (value.until <= clock()) attempts.delete(id); }
@@ -169,7 +170,9 @@ async function createBackend({ mongoUri = process.env.MONGO_URL || 'mongodb://12
   app.get('/api/state', async (req, res) => {
     await dispatch.tick();
     const state = await chat.addUnread(await dispatch.snapshot(req.user._id), req.user._id);
-    res.json({ ...state, fareRevision: fares.current().revision });
+    // sessionExpiresAt: when this login ends unless used again (auth.js extends
+    // it with use), so the app knows how long it may open without internet.
+    res.json({ ...state, fareRevision: fares.current().revision, sessionExpiresAt: req.session.expiresAt });
   });
   app.post('/api/logout', async (req, res) => {
     await models.Session.deleteOne({ _id: req.session._id });
@@ -239,11 +242,11 @@ async function createBackend({ mongoUri = process.env.MONGO_URL || 'mongodb://12
     socket.join(`user:${id}`); socket.join(`session:${session._id}`);
     if (user.role === 'driver') socket.join('drivers');
     // No client-controlled room subscription or unauthenticated trip-write event.
-    const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, +session.expiresAt - clock()));
-    expiry.unref();
+    // The connection closes when its login ends, which use keeps moving (auth.js).
+    const stopWatching = auth.watchSessionEnd(session, () => socket.disconnect(true));
     socket.emit('state:changed');
     socket.on('disconnect', () => {
-      clearTimeout(expiry);
+      stopWatching();
       presence.get(id)?.delete(socket.id);
       if (!presence.get(id)?.size) presence.delete(id);
       dispatch.run(() => dispatch.disconnect(id)).catch((error) => console.error('Disconnect reconciliation failed:', error.message));

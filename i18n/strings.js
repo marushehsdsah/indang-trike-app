@@ -507,7 +507,9 @@ const en = {
 
   'login.title': 'Log in',
   'login.subtitle': 'Ride or drive in Indang.',
-  'login.offline': 'You are offline. Logging in needs internet; after that, IndangGO opens without internet for up to 7 days.',
+  'login.offline': 'You are offline. Logging in needs internet; after that, IndangGO opens without internet for up to 30 days since it was last online.',
+  'login.account': 'Mobile number or username',
+  'login.accountPlaceholder': '09123456789 or username',
   'login.retrySession': 'Retry saved session',
   'login.submit': 'Log in',
   'login.newHere': 'New to IndangGO?',
@@ -1080,7 +1082,9 @@ const fil = {
 
   'login.title': 'Mag-log in',
   'login.subtitle': 'Sumakay o magmaneho sa Indang.',
-  'login.offline': 'Offline ka. Kailangan ng internet para mag-log in; pagkatapos, bubukas ang IndangGO kahit walang internet hanggang 7 araw.',
+  'login.offline': 'Offline ka. Kailangan ng internet para mag-log in; pagkatapos, bubukas ang IndangGO kahit walang internet hanggang 30 araw mula nang huli itong mag-online.',
+  'login.account': 'Mobile number o username',
+  'login.accountPlaceholder': '09123456789 o username',
   'login.retrySession': 'Subukan ulit ang naka-save na session',
   'login.submit': 'Mag-log in',
   'login.newHere': 'Bago sa IndangGO?',

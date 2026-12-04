@@ -23,6 +23,8 @@ const dbName = `indang_test_${randomUUID().replaceAll('-', '').slice(0, 24)}`;
 // The superadmin's number; the God view test makes the account a superadmin,
 // and later tests log in with it.
 const adminPhone = '09179999999';
+// The username that superadmin logs in with; staff never log in with their number.
+const adminUsername = 'pilot.super';
 // Stands in for Brevo: the last code emailed to each address, and every
 // notice to a driver about an admin's decision.
 const emailedCodes = new Map(), notices = [];
@@ -115,7 +117,7 @@ test('the separate God view website may call the API, but every overview needs a
   // only the superadmin role, set in the database, does.
   const admin = await account('passenger', adminPhone);
   assert.deepEqual(await request('/admin/overview', admin.token), { status: 403, body: { error: 'This account does not have admin access.' } });
-  await backend.models.User.updateOne({ _id: admin.user.id }, { $set: { role: 'superadmin' } });
+  await backend.models.User.updateOne({ _id: admin.user.id }, { $set: { role: 'superadmin', username: adminUsername } });
   assert.equal((await request('/admin/map', ordinary.token)).status, 403);
   const map = await request('/admin/map', admin.token);
   assert.equal(map.body.boundary.features.length, 1, 'Indang');
@@ -146,12 +148,13 @@ test('the separate God view website may call the API, but every overview needs a
 // As one is added in Atlas (or by the local scripts): the password as a bcrypt
 // hash, the role, and for an admin their TODA, in whatever spelling. Staff
 // are seeded with no email (for now an admin too).
+// Staff log in with a username (utils/username.js), never their number.
 async function staffAccount(role, fields = {}) {
-  const phone = `0917${sequence++}`;
-  await backend.models.User.collection.insertOne({ phone: `+63${phone.slice(1)}`, password: await bcrypt.hash('strong-password', 10),
+  const phone = `0917${sequence++}`, username = `staff.${sequence}`;
+  await backend.models.User.collection.insertOne({ phone: `+63${phone.slice(1)}`, username, password: await bcrypt.hash('strong-password', 10),
     firstName: 'Staff', lastName: role === 'superadmin' ? 'Super' : 'Officer',
     role, createdAt: new Date(now), updatedAt: new Date(now), ...fields });
-  const login = await request('/login', null, { phone, password: 'strong-password' });
+  const login = await request('/login', null, { username, password: 'strong-password' });
   assert.equal(login.status, 200, JSON.stringify(login.body));
   return login.body;
 }
@@ -168,7 +171,7 @@ test('an admin of a TODA logs in on the app login, uses the app\'s admin screens
   assert.equal((await request('/state', admin.token)).status, 200);
   // The app's live link makes the admin present, but staff are not shown among the riders.
   const socket = await connect(admin.token);
-  const superadmin = (await request('/login', null, { phone: adminPhone, password: 'strong-password' })).body;
+  const superadmin = (await request('/login', null, { username: adminUsername, password: 'strong-password' })).body;
   const watcher = await connect(superadmin.token);
   const overview = await request('/admin/overview', superadmin.token);
   assert.equal(overview.status, 200);
@@ -232,10 +235,10 @@ test('a superadmin seeded with no email signs in, edits its names, and has no Fo
     for (const phone of [...staff.map((user) => user.phone), adminPhone]) assert.deepEqual(await request(path, null, { phone, ...attempt }), unknown, `${path} ${phone}`);
   }
   assert.equal(await backend.models.ResetCode.countDocuments({ userId: { $in: [...staff.map((user) => user.id), legacy._id] } }), 0, 'no code was sent');
-  // Every one still signs in with the password they had.
-  for (const phone of [...staff.map((user) => user.phone), adminPhone]) {
-    const login = await request('/login', null, { phone, password: 'strong-password' });
-    assert.equal(login.status, 200, phone);
+  // Every one still signs in, with their username and the password they had.
+  for (const username of [...staff.map((user) => user.username), adminUsername]) {
+    const login = await request('/login', null, { username, password: 'strong-password' });
+    assert.equal(login.status, 200, username);
     await request('/logout', login.body.token, {});
   }
   for (const account of [superadmin, officer, oldOfficer]) await request('/logout', account.token, {});
@@ -275,7 +278,7 @@ test('the admin interface lists the accounts and trips in the database, for admi
 
   for (const path of ['/admin/dashboard', '/admin/accounts', '/admin/todas', '/admin/trips']) assert.equal((await request(path, passenger.token)).status, 403, path);
   // The God view test registered the admin earlier in this run.
-  const admin = (await request('/login', null, { phone: adminPhone, password: 'strong-password' })).body;
+  const admin = (await request('/login', null, { username: adminUsername, password: 'strong-password' })).body;
   const route = `${DEFAULT_TRIP.pickup.name} → ${DEFAULT_TRIP.dropoff.name}`;
   const trips = (await request('/admin/trips', admin.token)).body.trips;
   assert.deepEqual(trips.slice(0, 3).map(({ key, id, todaId, passenger: rider, driver: assigned, status, route: path }) => ({ key, id, todaId, rider, assigned, status, path })), [
@@ -305,8 +308,8 @@ test('the admin interface lists the accounts and trips in the database, for admi
     else assert.deepEqual([listed(user).role, listed(user).toda], ['ADMIN', findToda(user.toda)?.name || ''], user.toda);
   }
   const self = listed({ _id: admin.user.id });
-  assert.deepEqual([self.id, self.role, self.status], [adminPhone, 'SUPERADMIN', 'Offline']);
-  assert.deepEqual(Object.keys(self).sort(), ['email', 'id', 'key', 'languageWarnings', 'name', 'role', 'status'], 'no password or other secrets');
+  assert.deepEqual([self.id, self.username, self.role, self.status], [adminPhone, adminUsername, 'SUPERADMIN', 'Offline']);
+  assert.deepEqual(Object.keys(self).sort(), ['email', 'id', 'key', 'languageWarnings', 'name', 'role', 'status', 'username'], 'no password or other secrets');
 
   // One account's whole trip history, as passenger or as driver.
   const fare = (await backend.models.Ride.findById(completed.id)).fare;
@@ -382,7 +385,7 @@ test('a driver who signs up gets no bookings until an admin approves them, and a
   await backend.models.User.updateOne({ _id: id }, { $set: { available: false } });
 
   // Account Approval lists the pending driver, for admins only.
-  const admin = (await request('/login', null, { phone: adminPhone, password: 'strong-password' })).body;
+  const admin = (await request('/login', null, { username: adminUsername, password: 'strong-password' })).body;
   for (const [path, body] of [['/admin/approvals'], [`/admin/drivers/${id}`], [`/admin/drivers/${id}/approve`, {}]]) assert.equal((await request(path, driver.token, body)).status, 403, path);
   const listed = (await request('/admin/approvals', admin.token)).body.drivers.find((item) => item.key === id);
   assert.deepEqual({ ...listed, joined: typeof listed.joined }, { key: id, id: phone, name: 'Nora Driver', email, role: 'RIDER', status: 'Online', languageWarnings: 0, toda: 'Test TODA', plate: 'NEW-1',
@@ -452,7 +455,7 @@ test('an admin can decline a driver\'s registration, and the driver can sign up 
   assert.equal(registered.status, 201, JSON.stringify(registered.body));
   const id = registered.body.user.id;
   const driver = (await request('/login', null, { phone, password: 'strong-password' })).body;
-  const admin = (await request('/login', null, { phone: adminPhone, password: 'strong-password' })).body;
+  const admin = (await request('/login', null, { username: adminUsername, password: 'strong-password' })).body;
   assert.equal((await request(`/admin/drivers/${id}/decline`, driver.token, {})).status, 403, 'admins only');
 
   // Declining removes the registration and signs the driver out, but blocks nothing.
@@ -477,7 +480,7 @@ test('an admin can decline a driver\'s registration, and the driver can sign up 
 });
 
 test('an admin sees and manages only the drivers of their TODA, and a superadmin every driver', async () => {
-  const superadmin = (await request('/login', null, { phone: adminPhone, password: 'strong-password' })).body;
+  const superadmin = (await request('/login', null, { username: adminUsername, password: 'strong-password' })).body;
   // Drivers of two of Indang's TODAs, saved in the spellings hand edits and
   // older data use, and one of a TODA not on Indang's list.
   async function driverOf(toda, approved) {
@@ -611,7 +614,7 @@ test('an admin sees how a driver compares with their TODA\'s list, and approving
   const { planImport, applyImport } = require('../indang-trike-backend/registeredDrivers');
   const { RegisteredDriver, User } = backend.models;
   await RegisteredDriver.deleteMany({});
-  const superadmin = (await request('/login', null, { phone: adminPhone, password: 'strong-password' })).body;
+  const superadmin = (await request('/login', null, { username: adminUsername, password: 'strong-password' })).body;
   const admin = await staffAccount('admin', { toda: 'BCITODA' });
   const created = [];
   async function signUp(firstName, lastName, plate, franchiseNo) {
@@ -752,7 +755,7 @@ test('a driver signs up with photos of their license, registration and franchise
   assert.equal((await request('/register/code', null, { ...form, documents: driverDocuments, filler: 'x'.repeat(40 * 1024) })).status, 413);
 
   // Driver Review lists the photos; each opens for admins only, never cached.
-  const admin = (await request('/login', null, { phone: adminPhone, password: 'strong-password' })).body;
+  const admin = (await request('/login', null, { username: adminUsername, password: 'strong-password' })).body;
   const driver = (await request('/login', null, { phone, password: 'strong-password' })).body, passenger = await account();
   const review = (await request(`/admin/drivers/${id}`, admin.token)).body.driver;
   assert.deepEqual(review.documents.map(({ kind, label, uploadedAt }) => [kind, label, typeof uploadedAt]),
@@ -794,7 +797,7 @@ test('a driver signs up with photos of their license, registration and franchise
 
 test('an admin can cancel any booking or trip that has not ended, and the driver is free for the next booking', async () => {
   const passenger = await account(), driver = await account('driver');
-  const admin = (await request('/login', null, { phone: adminPhone, password: 'strong-password' })).body;
+  const admin = (await request('/login', null, { username: adminUsername, password: 'strong-password' })).body;
   const cancel = (rideId, body = {}, token = admin.token) => request(`/admin/rides/${rideId}/cancel`, token, body);
 
   // A booking still finding a driver; only admins may cancel it this way.
@@ -1293,7 +1296,8 @@ test('an assigned ride survives server restart and expires authentication by ser
   assert.equal(restored.ride.status, 'accepted');
   assert.equal(restored.ride.driverConnected, false);
   await action(p, offer.id, 'cancel');
-  now += 8 * 24 * 3600000;
+  // A login ends 30 days after it was last used (utils/session.js).
+  now += 31 * 24 * 3600000;
   assert.equal((await request('/state', p.token)).status, 401);
 });
 
@@ -1336,7 +1340,7 @@ test('an Indang booking is charged from the taripa by the server, not the app', 
 });
 
 test('fares changed in God view are charged on new bookings, sent to the app, and survive a restart; only admins change them', async () => {
-  const admin = (await request('/login', null, { phone: adminPhone, password: 'strong-password' })).body;
+  const admin = (await request('/login', null, { username: adminUsername, password: 'strong-password' })).body;
   const ordinary = await account(), passenger = await account();
   const purok3Night = 'area/bancod-purok-3/special/poblacion/night', purok3Day = 'area/bancod-purok-3/special/poblacion/day';
   const save = (changes, token = admin.token) => request('/admin/fares', token, { changes });
@@ -1513,7 +1517,7 @@ test('after a completed ride each side rates the other once, and the next trip s
 
   // Admins see the driver's average and the passenger's report.
   // The God view test registered the admin earlier in this run.
-  const admin = (await request('/login', null, { phone: adminPhone, password: 'strong-password' })).body;
+  const admin = (await request('/login', null, { username: adminUsername, password: 'strong-password' })).body;
   await connect(passenger.token);
   const people = (await request('/admin/overview', admin.token)).body.users;
   const reported = people.find((person) => person.id === passenger.user.id);
@@ -1542,7 +1546,7 @@ async function finishedTrip(passenger, driver, { cancel = false } = {}) {
 test('after a cancellation, whoever cancelled, the passenger can rate the driver and the driver can report the passenger', async () => {
   const passenger = await account(), driver = await account('driver');
   await online(driver);
-  const admin = (await request('/login', null, { phone: adminPhone, password: 'strong-password' })).body;
+  const admin = (await request('/login', null, { username: adminUsername, password: 'strong-password' })).body;
   // A ride the driver accepted and took to `steps`, then cancelled by `by`.
   async function cancelledTrip(steps, by) {
     const ride = (await book(passenger)).body.ride;
@@ -1601,7 +1605,7 @@ test('after a cancellation, whoever cancelled, the passenger can rate the driver
 test('upheld reports suspend a passenger for 24 hours, then 3 days, then disable the account and block its number and email', async () => {
   const passenger = await account(), driver = await account('driver'), stranger = await account();
   await online(driver);
-  const admin = (await request('/login', null, { phone: adminPhone, password: 'strong-password' })).body;
+  const admin = (await request('/login', null, { username: adminUsername, password: 'strong-password' })).body;
   const listed = async (rideId) => (await request('/admin/reports', admin.token)).body.reports.find((entry) => entry.trip?.key === rideId);
   const fileReport = async (rideId, reason) => {
     assert.equal((await request(`/rides/${rideId}/report`, driver.token, { reason })).status, 200);
@@ -1784,7 +1788,7 @@ test('pilot admins can read a trip chat only after a safety report on that trip'
   await send(passenger, { text: 'Please slow down' });
   for (const step of ['arrive', 'start', 'complete']) await action(driver, ride.id, step);
   // The God view test registered the admin earlier in this run.
-  const admin = (await request('/login', null, { phone: adminPhone, password: 'strong-password' })).body;
+  const admin = (await request('/login', null, { username: adminUsername, password: 'strong-password' })).body;
   const transcript = (who) => request(`/admin/rides/${ride.id}/messages`, who.token);
   assert.equal((await transcript(passenger)).status, 403, 'not an admin');
   assert.equal((await transcript(admin)).status, 403, 'no safety report yet');
@@ -1833,4 +1837,138 @@ test('offensive words are hidden in chat, notes and ratings, each one warns the 
   assert.deepEqual([signup.status, signup.body.error], [400, 'Please use a respectful name.']);
   assert.equal(emailedCodes.has(email), false);
   await request('/driver/availability', driver.token, { available: false });
+});
+
+test('staff log in with their username in any letter case, never with their number; passengers and drivers never with a username', async () => {
+  const officer = await staffAccount('admin', { toda: 'BCITODA' });
+  const { username, phone } = officer.user;
+  assert.match(username, /^staff\.\d+$/);
+  const upper = await request('/login', null, { username: ` ${username.toUpperCase()} `, password: 'strong-password' });
+  assert.equal(upper.status, 200, JSON.stringify(upper.body));
+  assert.deepEqual([upper.body.user.id, upper.body.user.username], [officer.user.id, username]);
+  // A staff number with the right password gets the answer a wrong password gets.
+  const byNumber = await request('/login', null, { phone, password: 'strong-password' });
+  assert.deepEqual(byNumber, { status: 401, body: { error: 'Invalid phone number or password.' } });
+  assert.deepEqual(byNumber, await request('/login', null, { phone, password: 'wrong-password' }));
+  for (const attempt of [{ username, password: 'wrong-password' }, { username: 'no.such.staff', password: 'strong-password' }, { username: 'ab', password: 'strong-password' }]) {
+    assert.deepEqual(await request('/login', null, attempt), { status: 401, body: { error: 'Invalid username or password.' } }, JSON.stringify(attempt));
+  }
+  // Passengers and drivers have no username; one put on such an account logs nothing in.
+  const rider = await account();
+  assert.equal(Object.hasOwn(rider.user, 'username'), false);
+  await backend.models.User.updateOne({ _id: rider.user.id }, { $set: { username: 'rider.name' } });
+  assert.equal((await request('/login', null, { username: 'rider.name', password: 'strong-password' })).status, 401);
+  assert.equal((await request('/login', null, { phone: rider.user.phone, password: 'strong-password' })).status, 200, 'their number still does');
+  await backend.models.User.updateOne({ _id: rider.user.id }, { $unset: { username: 1 } });
+  // A superadmin's list shows each staff account's username.
+  const superadmin = (await request('/login', null, { username: adminUsername, password: 'strong-password' })).body;
+  const listed = (await request('/admin/accounts', superadmin.token)).body.accounts.find((item) => item.key === officer.user.id);
+  assert.equal(listed.username, username);
+});
+
+test('a staff account needs no mobile number, several can have none, and a username is one account\'s', async () => {
+  const { User } = backend.models;
+  const password = await bcrypt.hash('strong-password', 10);
+  const made = [];
+  for (const username of ['nonumber.one', 'nonumber.two']) made.push(await User.create({ username, password, firstName: 'No', lastName: 'Number', role: 'admin', toda: 'ITODA' }));
+  for (const username of ['nonumber.one', 'NoNumber.Two']) assert.equal((await request('/login', null, { username, password: 'strong-password' })).status, 200, username);
+  // Passengers and drivers still need one.
+  await assert.rejects(User.create({ password, firstName: 'No', lastName: 'Number', role: 'passenger' }), /phone/);
+  await assert.rejects(User.create({ username: 'nonumber.one', password, role: 'admin' }), /duplicate key/);
+  await User.deleteMany({ _id: { $in: made.map((user) => user._id) } });
+});
+
+test('the server swaps the number index from before usernames for one that skips accounts without a number', async () => {
+  const mongoose = createRequire(require.resolve('../indang-trike-backend/package.json'))('mongoose');
+  const name = `indang_idx_${randomUUID().replaceAll('-', '').slice(0, 20)}`;
+  const uri = `${process.env.TEST_MONGO_URL || 'mongodb://127.0.0.1:27017'}/${name}`;
+  const old = await mongoose.createConnection(uri, { serverSelectionTimeoutMS: 5000 }).asPromise();
+  try {
+    // As it is in a database the code from before usernames built.
+    await old.db.collection('users').createIndex({ phone: 1 }, { unique: true, name: 'phone_1' });
+    await old.db.collection('users').insertOne({ phone: '+639171230000', role: 'passenger', password: 'hash' });
+    const started = await createBackend({ mongoUri: uri, clock: () => now, sendEmail });
+    try {
+      const phoneIndex = (await old.db.collection('users').indexes()).find((index) => index.name === 'phone_1');
+      assert.deepEqual([phoneIndex.unique, phoneIndex.partialFilterExpression], [true, { phone: { $type: 'string' } }]);
+      // Two staff without a number now fit; a number is still one account's.
+      await started.models.User.create({ username: 'idx.one', password: 'hash', role: 'superadmin' });
+      await started.models.User.create({ username: 'idx.two', password: 'hash', role: 'superadmin' });
+      await assert.rejects(started.models.User.create({ phone: '+639171230000', password: 'hash' }), /duplicate key/);
+    } finally { await started.close(); }
+    assert.equal(old.db.databaseName, name);
+    await old.db.dropDatabase();
+  } finally { await old.close(); }
+});
+
+test('a login lasts while it is used: each use moves its end 30 days on, at most once a day, and a month unused ends it', async () => {
+  const DAY = 24 * 3600000;
+  const rider = await account();
+  const { Session } = backend.models;
+  const sessionEnd = async () => +(await Session.findOne({ userId: rider.user.id }).sort({ createdAt: -1 }).lean()).expiresAt;
+  assert.equal(await sessionEnd(), now + 30 * DAY);
+  // Two days later it is used: its end moves on, and the app is told.
+  now += 2 * DAY;
+  const used = await request('/state', rider.token);
+  assert.equal(used.status, 200);
+  assert.equal(Date.parse(used.body.sessionExpiresAt), now + 30 * DAY);
+  assert.equal(await sessionEnd(), now + 30 * DAY);
+  // Within the day after, a use writes nothing.
+  const renewed = now + 30 * DAY;
+  now += 3600000;
+  assert.equal(Date.parse((await request('/state', rider.token)).body.sessionExpiresAt), renewed);
+  assert.equal(await sessionEnd(), renewed);
+  // Used every few weeks, it never ends.
+  for (let use = 0; use < 4; use += 1) { now += 25 * DAY; assert.equal((await request('/state', rider.token)).status, 200, `use ${use}`); }
+  // A live connection made now stays open past the login's first end.
+  const socket = await connect(rider.token);
+  assert.equal(socket.connected, true);
+  socket.disconnect();
+  // Left unused for over 30 days, it ends.
+  now += 31 * DAY;
+  assert.equal((await request('/state', rider.token)).status, 401);
+  // Logging out still ends a login at once.
+  const again = (await request('/login', null, { phone: rider.user.phone, password: 'strong-password' })).body;
+  await request('/logout', again.token, {});
+  assert.equal((await request('/state', again.token)).status, 401);
+});
+
+test('scripts/staff-account.js lists staff, gives a username, makes a staff account without a number, and sets a new password', async () => {
+  const { listStaff, setUsername, createStaff, resetStaffPassword } = require('../scripts/staff-account');
+  const models = backend.models;
+  // A staff account from before usernames.
+  const phone = `0917${sequence++}`;
+  const legacy = await models.User.collection.insertOne({ phone: `+63${phone.slice(1)}`, password: await bcrypt.hash('strong-password', 10),
+    firstName: 'Old', lastName: 'Officer', role: 'admin', toda: 'BCITODA', createdAt: new Date(now), updatedAt: new Date(now) });
+  const before = (await listStaff(models)).find((user) => user.id === String(legacy.insertedId));
+  assert.deepEqual(before, { id: String(legacy.insertedId), username: '', phone, name: 'Old Officer', role: 'admin', toda: 'BCITODA' });
+  assert.equal((await request('/login', null, { phone, password: 'strong-password' })).status, 401, 'a staff number logs nothing in');
+  // A dry run writes nothing; --apply does.
+  assert.deepEqual(await setUsername(models, phone, 'Old.Officer'), { name: 'Old Officer', role: 'admin', from: '', username: 'old.officer' });
+  assert.equal((await models.User.findById(legacy.insertedId).lean()).username, undefined);
+  await setUsername(models, phone, 'Old.Officer', { apply: true });
+  assert.equal((await request('/login', null, { username: 'old.officer', password: 'strong-password' })).status, 200);
+  await assert.rejects(setUsername(models, phone, adminUsername), /already taken/);
+  await assert.rejects(setUsername(models, phone, '9lives'), /starts with a letter/);
+  const rider = await account();
+  await assert.rejects(setUsername(models, rider.user.phone, 'rider.name'), /not staff/);
+  await assert.rejects(setUsername(models, '09180000000', 'nobody.here'), /No account uses/);
+  // A new admin, with no number: its TODA in any spelling, a password made and shown once.
+  const plan = await createStaff(models, { username: 'New.Admin', role: 'admin', toda: 'bci toda', firstName: 'New', lastName: 'Admin' });
+  assert.deepEqual(plan, { account: { username: 'new.admin', role: 'admin', toda: 'BCITODA', firstName: 'New', lastName: 'Admin' } });
+  assert.equal(await models.User.exists({ username: 'new.admin' }), null, 'a dry run writes nothing');
+  const { password } = await createStaff(models, { username: 'New.Admin', role: 'admin', toda: 'bci toda', firstName: 'New', lastName: 'Admin' }, { apply: true });
+  assert.match(password, /^[a-zA-Z2-9]{12}$/);
+  const login = await request('/login', null, { username: 'new.admin', password });
+  assert.deepEqual([login.status, login.body.user.role, login.body.user.toda, login.body.user.email], [200, 'admin', 'BCITODA', '']);
+  await assert.rejects(createStaff(models, { username: 'new.admin', role: 'admin', toda: 'BCITODA', firstName: 'A', lastName: 'B' }), /already taken/);
+  await assert.rejects(createStaff(models, { username: 'other.admin', role: 'admin', toda: 'Nowhere TODA', firstName: 'A', lastName: 'B' }), /not one/);
+  await assert.rejects(createStaff(models, { username: 'other.admin', role: 'driver', firstName: 'A', lastName: 'B' }), /--role/);
+  await assert.rejects(createStaff(models, { username: 'other.admin', role: 'superadmin', firstName: 'A', lastName: 'B', phone: rider.user.phone }), /already has an account/);
+  // A new password works at once and logs the old one out everywhere.
+  const fresh = await resetStaffPassword(models, 'NEW.ADMIN', { apply: true });
+  assert.deepEqual([fresh.name, fresh.loggedOut], ['New Admin', 1]);
+  assert.equal((await request('/state', login.body.token)).status, 401);
+  assert.equal((await request('/login', null, { username: 'new.admin', password: fresh.password })).status, 200);
+  await assert.rejects(resetStaffPassword(models, 'no.such.staff'), /No staff account/);
 });

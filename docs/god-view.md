@@ -27,21 +27,41 @@ passenger or driver. Neither can book or drive.
 
 The API reads the role on every request, so a change applies at once, without
 signing in again; a role spelled any other way (`"SuperAdmin"`) grants nothing.
-A staff account needs its own mobile number (a TODA officer who also drives
-keeps a separate driver account). Drivers whose TODA is not one of Indang's
-are managed by superadmins only (God view's **Accounts**, **Pending
-approval**).
+Drivers whose TODA is not one of Indang's are managed by superadmins only
+(God view's **Accounts**, **Pending approval**).
 
+- **Staff log in with a username, never a mobile number** (`utils/username.js`):
+  in the IndangGO app's login field ("Mobile number or username"; what has a
+  letter is a username) and in God view's **Username** field. A username has
+  3 to 30 letters, digits, dots, hyphens or underscores, starts with a letter,
+  and is not case-sensitive. A staff account's number, if it has one, is only
+  contact information: logging in with it gets the same answer as a wrong
+  password, so trying numbers cannot tell which ones are staff. Passengers and
+  drivers log in with their number and have no username. A TODA officer who
+  also drives keeps a separate driver account.
 - **Staff have no email and no "Forgot password?"** (for now, admins too;
-  `NO_EMAIL_ROLES` in `utils/roles.js` lists the roles without one). Each is
-  seeded straight into the database as a new account: `phone` (`+639…`),
-  `password` (a bcrypt hash, never the password itself), `firstName`,
-  `lastName`, `role` (and an admin's `toda`), and no email. "Forgot password?"
-  answers a staff number as it answers a number no account uses, and sends no
-  code, so trying numbers cannot tell which ones are staff; an email left on
-  a staff account from before is not used, and a profile edit clears it. A
-  lost password is replaced by seeding a new hash, which also signs the
-  account out everywhere (its sessions are deleted).
+  `NO_EMAIL_ROLES` in `utils/roles.js` lists the roles without one).
+  "Forgot password?" answers a staff number as it answers a number no account
+  uses, and sends no code; an email left on a staff account from before is
+  not used, and a profile edit clears it.
+- **Staff accounts are made with `scripts/staff-account.js`**, which names
+  the database first, shows what it would do, and writes only with `--apply`
+  (MONGO_URL from the environment or `.env.backend`; the local database
+  otherwise):
+
+  ```sh
+  node scripts/staff-account.js list
+  node scripts/staff-account.js create alitoda.admin --role admin --toda ALITODA --first Juan --last "Dela Cruz" --apply
+  node scripts/staff-account.js create maria.super --role superadmin --first Maria --last Santos --apply
+  node scripts/staff-account.js set-username 09171234567 alitoda.admin --apply
+  node scripts/staff-account.js new-password alitoda.admin --apply
+  ```
+
+  `create` makes the account (a number is optional: `--phone`) and shows its
+  password once, to give to the person. `set-username` gives an account from
+  before usernames the one it will log in with; `list` shows the ones still
+  without. `new-password` replaces a lost password, shows it once, and logs
+  the account out everywhere.
 - **To take the role away:** delete a superadmin's account; set an admin's
   `role` back to `"passenger"` (it then needs an email, added in its
   profile, before it can book), or delete the account.
@@ -56,8 +76,8 @@ only their TODA's drivers.
 
 ## Run locally
 
-1. Seed a superadmin into your local database (above), on a mobile number no
-   other account uses. Node 22 is the supported runtime.
+1. Make a superadmin in your local database with `scripts/staff-account.js`
+   (above). Node 22 is the supported runtime.
 2. Start the backend with `npm run backend` or the existing `./start.sh`.
 3. Build and serve the website:
 
@@ -67,11 +87,22 @@ only their TODA's drivers.
    GOD_VIEW_API_URL=http://localhost:3000 npm start
    ```
 
-4. Open `http://localhost:8080` and sign in with the superadmin's number and
-   password.
+4. Open `http://localhost:8080` and sign in with the superadmin's username
+   and password. The browser keeps the login, after the tab or browser is
+   closed too, until **Sign out** or 30 days unused (see Sessions below).
 
 No account is created or promoted by signing into the dashboard. Accounts that
 are not superadmins are denied by the API, even with valid app credentials.
+
+## Sessions
+
+A login, in the app or God view, lasts 30 days from when it was last used
+(`utils/session.js`): each use moves its end 30 days on (at most once a day),
+so someone who opens the app even once a month is never logged out, and a
+phone left unused for 30 days logs itself out. The app opens without internet
+for up to 30 days since it was last online. **Log out** (that device), a new
+password (every device), and suspending or deleting the account end a login
+at once. On a shared computer, use God view's **Sign out**.
 
 ## Hosted pilot
 

@@ -79,7 +79,8 @@ export default function AccountsScreen() {
       const matchesSearch =
         query.length === 0 ||
         account.name.toLowerCase().includes(query) ||
-        account.id.toLowerCase().includes(query);
+        account.id.toLowerCase().includes(query) ||
+        (account.username || '').includes(query);
 
       return matchesRole && matchesSearch;
     });
@@ -159,7 +160,10 @@ export default function AccountsScreen() {
                   {item.approval && item.approval !== 'Approved' ? <StatusBadge label={item.approval} /> : null}
                   <StatusBadge label={item.role} />
                 </View>
-                <Text style={styles.accountId}>Mobile No#: {item.id}</Text>
+                {/* Staff log in with a username, not their number (utils/username.js). */}
+                <Text style={styles.accountId}>
+                  {item.username !== undefined ? `Username: ${item.username || 'None yet'}` : `Mobile No#: ${item.id}`}
+                </Text>
                 {item.email ? (
                   <View style={styles.emailRow}>
                     <Ionicons name="mail-outline" size={12} color={colors.textSecondary} />

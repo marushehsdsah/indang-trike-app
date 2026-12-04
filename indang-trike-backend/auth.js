@@ -3,9 +3,11 @@ const bcrypt = require('bcryptjs');
 const { HttpError, requireValue, cleanText, normalizePhilippinePhone, profileFields, publicUser, documentImages } = require('./policy');
 const { suspensionOf, suspensionMessage } = require('../utils/reports');
 const { maskEmail } = require('../utils/maskEmail');
-const { usesEmail } = require('../utils/roles');
+const { usesEmail, STAFF_ROLES } = require('../utils/roles');
 const { franchiseNumber } = require('../utils/registeredDrivers');
 const { FRANCHISE_MISSING } = require('../utils/registration');
+const { normalizeUsername } = require('../utils/username');
+const { SESSION_LIFETIME_MS, SESSION_RENEW_MS } = require('../utils/session');
 
 const hashToken = (token) => createHash('sha256').update(token).digest('hex');
 const hashCode = (email, code) => createHash('sha256').update(`${email}:${code}`).digest('hex');
@@ -114,16 +116,28 @@ function createAuth(models, clock, { sendEmail } = {}) {
     }
     return publicUser(user);
   }
-  async function login(body) {
+  // Staff log in with their username, passengers and drivers with their
+  // mobile number (utils/username.js). Neither finds the other kind of
+  // account, so a staff account's number logs nothing in, and gets the same
+  // answer as a wrong password: trying numbers cannot tell which are staff.
+  async function loginAccount(body) {
+    if (body.username !== undefined) {
+      const username = normalizeUsername(body.username);
+      return { user: username && await User.findOne({ username, role: { $in: STAFF_ROLES } }), failure: 'Invalid username or password.' };
+    }
     const phone = normalizePhilippinePhone(body.phone);
-    requireValue(phone && typeof body.password === 'string' && Buffer.byteLength(body.password) <= 72, 401, 'Invalid phone number or password.');
-    const user = await User.findOne({ phone: { $in: [phone, `0${phone.slice(3)}`, phone.slice(1), phone.slice(3)] } });
-    requireValue(user && await bcrypt.compare(body.password, user.password), 401, 'Invalid phone number or password.');
+    return { user: phone && await User.findOne({ phone: { $in: [phone, `0${phone.slice(3)}`, phone.slice(1), phone.slice(3)] }, role: { $nin: STAFF_ROLES } }),
+      failure: 'Invalid phone number or password.' };
+  }
+  async function login(body) {
+    const passwordGiven = typeof body.password === 'string' && Buffer.byteLength(body.password) <= 72;
+    const { user, failure } = await loginAccount(body);
+    requireValue(passwordGiven && user && await bcrypt.compare(body.password, user.password), 401, failure);
     // Only after the password, so the message tells nothing to someone guessing.
     const suspension = suspensionOf(user, clock());
     requireValue(!suspension, 403, suspensionMessage(suspension));
     const token = randomBytes(32).toString('hex');
-    const expiresAt = new Date(clock() + 7 * 24 * 60 * 60 * 1000);
+    const expiresAt = new Date(clock() + SESSION_LIFETIME_MS);
     await Session.create({ userId: user._id, tokenHash: hashToken(token), expiresAt });
     return { token, expiresAt, user: publicUser(user) };
   }
@@ -175,7 +189,36 @@ function createAuth(models, clock, { sendEmail } = {}) {
     // A suspension also ends every session; this covers any that slip through.
     const suspension = suspensionOf(user, clock());
     requireValue(!suspension, 401, suspensionMessage(suspension));
+    // A login lasts SESSION_LIFETIME_MS from its last use (utils/session.js):
+    // each use moves its end on, at most once a day, so not every request writes.
+    if (+session.expiresAt - clock() < SESSION_LIFETIME_MS - SESSION_RENEW_MS) {
+      session.expiresAt = new Date(clock() + SESSION_LIFETIME_MS);
+      await Session.updateOne({ _id: session._id }, { $set: { expiresAt: session.expiresAt } });
+    }
     return { user, session };
+  }
+  // Calls onEnd when a live connection's login ends. A login is extended while
+  // it is used, so when the end the connection knew of comes, it looks again.
+  // A timer cannot wait the whole lifetime (Node's limit is under 25 days), so
+  // it waits at most maxWaitMs at a time; returns a function that stops it.
+  function watchSessionEnd(session, onEnd, maxWaitMs = SESSION_RENEW_MS) {
+    let timer, stopped = false;
+    const waitUntil = (until) => {
+      timer = setTimeout(check, Math.min(Math.max(0, +until - clock()), maxWaitMs));
+      timer.unref?.();
+    };
+    async function check() {
+      if (stopped) return;
+      let current;
+      // The database out of reach ends nothing: it looks again in a minute.
+      try { current = await Session.findById(session._id).select('expiresAt').lean(); }
+      catch { if (!stopped) waitUntil(clock() + Math.min(maxWaitMs, 60000)); return; }
+      if (stopped) return;
+      if (current && +current.expiresAt > clock()) waitUntil(current.expiresAt);
+      else { stopped = true; onEnd(); }
+    }
+    waitUntil(session.expiresAt);
+    return () => { stopped = true; clearTimeout(timer); };
   }
   async function middleware(req, res, next) {
     try {
@@ -185,7 +228,7 @@ function createAuth(models, clock, { sendEmail } = {}) {
       next();
     } catch (error) { next(error); }
   }
-  return { sendSignupCode, verifySignupCode, register, login, sendResetCode, checkResetCode, resetPassword, authenticate, middleware };
+  return { sendSignupCode, verifySignupCode, register, login, sendResetCode, checkResetCode, resetPassword, authenticate, watchSessionEnd, middleware };
 }
 
 module.exports = { createAuth, maskEmail };

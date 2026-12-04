@@ -110,9 +110,16 @@ export const staffLabel = (account) => account.role === 'SUPERADMIN' ? 'Superadm
 export const staffNote = (account) => account.role === 'SUPERADMIN' ? 'Every TODA' : account.toda || 'No TODA yet';
 export const isOnline = (account) => account.status !== 'Offline';
 
-// 09171234567 → 0917 123 4567, as the sign-in form writes mobile numbers.
+// 09171234567 → 0917 123 4567, as people write mobile numbers.
 export function formatPhone(phone) {
   return /^09\d{9}$/.test(phone) ? `${phone.slice(0, 4)} ${phone.slice(4, 7)} ${phone.slice(7)}` : phone;
+}
+
+// What an account logs in with: a staff account's username (the API sends
+// username only for staff), or anyone else's mobile number.
+export function accountLogin(account) {
+  if (account.username === undefined) return formatPhone(account.id);
+  return account.username ? `Username: ${account.username}` : 'No username yet';
 }
 
 // role: all, driver, passenger, admin (superadmins and admins) or pending
@@ -123,7 +130,7 @@ export function filterAccounts(accounts, role, status, query) {
   return accounts.filter(account =>
     (role === 'all' || (role === 'pending' ? account.approval === 'Pending' : accountRole(account) === role)) &&
     (status === 'all' || (status === 'online') === isOnline(account)) &&
-    ([account.name, account.email, account.plate, account.toda].filter(Boolean).join(' ').toLocaleLowerCase().includes(needle) || account.id.includes(digits)));
+    ([account.name, account.email, account.plate, account.toda, account.username].filter(Boolean).join(' ').toLocaleLowerCase().includes(needle) || account.id.includes(digits)));
 }
 
 // The days a driver's trip records PDF can cover (driverReport.mjs); the

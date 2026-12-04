@@ -62,7 +62,9 @@ async function main() {
   catch (error) { if (error.code !== 'ENOENT') throw error; }
   const uri = process.env.MONGO_URL || 'mongodb://127.0.0.1:27017/indang_trike_db';
   console.log(`Database: ${describe(uri)}`);
-  const connection = await mongoose.createConnection(uri, { serverSelectionTimeoutMS: 8000 }).asPromise();
+  // No index building: the server builds them when it starts, and a script
+  // run before an update is deployed must not build the update's indexes.
+  const connection = await mongoose.createConnection(uri, { serverSelectionTimeoutMS: 8000, autoIndex: false }).asPromise();
   try {
     const { RegisteredDriver } = createModels(connection);
     if (undo) {

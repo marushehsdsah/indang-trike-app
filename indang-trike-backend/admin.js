@@ -150,6 +150,8 @@ function buildAccounts(users, connectedIds) {
       role, status: accountStatus(user, connectedIds.has(id)), languageWarnings: user.languageWarnings || 0,
       ...(role === 'RIDER' ? { toda: todaName(user.toda) || '', plate: user.plate || '', approval: driverApproval(user) } : {}),
       ...(role === 'ADMIN' ? { toda: findToda(user.toda)?.name || '' } : {}),
+      // Staff log in with a username, not their number (utils/username.js), so the lists show it instead.
+      ...(isStaff(user.role) ? { username: user.username || '' } : {}),
     };
   });
 }
@@ -392,7 +394,7 @@ function createAdmin({ models, presence, clock, sendEmail = null, onSuspended = 
   async function accounts(access) {
     const ids = await managedDriverIds(access);
     const find = (filter, limit) => models.User.find(filter).sort({ createdAt: -1, _id: -1 }).limit(limit)
-      .select('phone firstName lastName email role available toda plate approval terminatedAt languageWarnings').lean();
+      .select('phone username firstName lastName email role available toda plate approval terminatedAt languageWarnings').lean();
     const listed = ids ? { _id: { $in: ids } } : { role: { $nin: STAFF_ROLES } };
     const [users, staff, total] = await Promise.all([
       find(listed, ACCOUNT_LIMIT),

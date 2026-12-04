@@ -8,9 +8,10 @@ const STAFF_ROLES = ['admin', 'superadmin'];
 const isStaff = (role) => STAFF_ROLES.includes(role);
 
 // The roles with no email, and so no Forgot password: both staff roles, for
-// now. They are seeded in the database, which is also how a lost password is
-// replaced (the local admin scripts' --new-password). Taking 'admin' off this
-// list gives TODA admins their email and Forgot password back.
+// now. They are made with scripts/staff-account.js, which is also how a lost
+// password is replaced (its new-password). Taking 'admin' off this list gives
+// TODA admins their email and Forgot password back. Staff log in with a
+// username, not a mobile number (utils/username.js).
 const NO_EMAIL_ROLES = ['admin', 'superadmin'];
 
 const usesEmail = (role) => !NO_EMAIL_ROLES.includes(role);

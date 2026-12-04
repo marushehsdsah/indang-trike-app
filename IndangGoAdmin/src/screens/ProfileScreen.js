@@ -29,7 +29,7 @@ export default function ProfileScreen({ navigation }) {
   // Rows shown in the "Account Details" card. An admin (not a superadmin)
   // manages one TODA's drivers, so their TODA is shown too.
   const DETAILS = [
-    { icon: 'id-card-outline', label: 'Admin ID', value: admin.adminId },
+    { icon: 'id-card-outline', label: 'Username', value: admin.adminId },
     { icon: 'shield-checkmark-outline', label: 'Role', value: admin.role },
     ...(typeof admin.toda === 'string' ? [{ icon: 'people-outline', label: 'TODA', value: admin.toda || 'Not assigned yet' }] : []),
   ];
@@ -42,7 +42,7 @@ export default function ProfileScreen({ navigation }) {
     // The session is removed from this phone even when the server can't be told.
     signOut().catch(() => Alert.alert('Logged out on this phone', 'The server couldn’t be reached. Your session was removed from this phone.'));
   };
-  const handleLogout = () => Alert.alert('Log out?', 'You will need your phone number and password to log in again.', [
+  const handleLogout = () => Alert.alert('Log out?', 'You will need your username and password to log in again.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Log out', style: 'destructive', onPress: logOut },
   ]);

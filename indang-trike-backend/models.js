@@ -2,15 +2,34 @@ const mongoose = require('mongoose');
 const { MESSAGE_RETENTION_DAYS } = require('../utils/chat');
 const { DRIVER_DOCUMENTS } = require('../utils/driverDocuments');
 const { REGISTERED_DRIVERS_COLLECTION } = require('../utils/registeredDrivers');
+const { isStaff } = require('../utils/roles');
+
+// Every account once had a mobile number, unique across all of them (index
+// phone_1). Staff now log in with a username and may have none, so a number
+// is unique only among the accounts that have one. An index from before is
+// dropped here, before createModels: a model starts building its indexes as
+// soon as it is made, and the old index would stop that, and the server.
+async function relaxPhoneIndex(connection) {
+  const users = connection.db.collection('users');
+  let indexes;
+  try { indexes = await users.indexes(); }
+  catch (error) { if (error.codeName === 'NamespaceNotFound') return; throw error; }
+  if (indexes.some((index) => index.name === 'phone_1' && !index.partialFilterExpression)) await users.dropIndex('phone_1');
+}
 
 function createModels(connection) {
   const { Schema } = mongoose;
   const userSchema = new Schema({
-    phone: { type: String, required: true, unique: true }, password: { type: String, required: true },
+    // Passengers and drivers log in with their mobile number. Staff log in
+    // with `username` instead (utils/username.js), so a number is optional for
+    // them and logs nothing in; one kept on a staff account is only contact
+    // information. Both are unique among the accounts that have one (indexes below).
+    phone: { type: String, required() { return !isStaff(this.role); } }, password: { type: String, required: true },
+    username: String,
     firstName: { type: String, default: '' }, lastName: { type: String, default: '' }, email: { type: String, default: '' },
-    // Staff accounts are added only in the database (utils/roles.js), with no
-    // email: a superadmin, or an admin of the one TODA in `toda`. Sign-up
-    // offers passenger or driver.
+    // Staff accounts are added only in the database (utils/roles.js; see
+    // scripts/staff-account.js), with no email: a superadmin, or an admin of
+    // the one TODA in `toda`. Sign-up offers passenger or driver.
     role: { type: String, enum: ['passenger', 'driver', 'admin', 'superadmin'], default: 'passenger' },
     plate: String, toda: String, capacity: { type: Number, default: 4 },
     // The franchise (MTOP) number a driver signs up with (utils/registeredDrivers.js),
@@ -38,6 +57,9 @@ function createModels(connection) {
     // (GET /api/users/:id/photo); photoAt changes with each new one.
     photo: { type: Buffer, select: false }, photoAt: Date,
   }, { timestamps: true, bufferCommands: false });
+  const whenSet = (field) => ({ unique: true, partialFilterExpression: { [field]: { $type: 'string' } } });
+  userSchema.index({ phone: 1 }, whenSet('phone'));
+  userSchema.index({ username: 1 }, whenSet('username'));
   const sessionSchema = new Schema({
     tokenHash: { type: String, unique: true, required: true },
     userId: { type: Schema.Types.ObjectId, required: true, index: true },
@@ -172,4 +194,4 @@ function createModels(connection) {
   return { User, Session, Ride, Rating, Message, EmailCode, ResetCode, Report, Blocked, FareSheet, DriverDocument, RegisteredDriver };
 }
 
-module.exports = { createModels };
+module.exports = { createModels, relaxPhoneIndex };

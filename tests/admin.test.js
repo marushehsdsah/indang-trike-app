@@ -196,22 +196,29 @@ test('the admin screens list accounts by mobile number and whether the app is op
   ]);
 });
 
-test('staff accounts are listed as ADMIN, with the Indang TODA they manage, or SUPERADMIN', () => {
+test('staff accounts are listed as ADMIN, with the Indang TODA they manage, or SUPERADMIN, with the username they log in with', () => {
   const accounts = buildAccounts([
-    { _id: 's1', phone: '+639171111111', firstName: 'Pilot', lastName: 'Super', email: '', role: 'superadmin', toda: 'BCITODA', password: 'hash' },
-    { _id: 'a1', phone: '+639172222222', firstName: 'Toda', lastName: 'Officer', email: 'officer@example.com', role: 'admin', toda: 'bci toda', available: true },
+    { _id: 's1', phone: '+639171111111', username: 'pilot.super', firstName: 'Pilot', lastName: 'Super', email: '', role: 'superadmin', toda: 'BCITODA', password: 'hash' },
+    { _id: 'a1', phone: '+639172222222', username: 'bci.officer', firstName: 'Toda', lastName: 'Officer', email: 'officer@example.com', role: 'admin', toda: 'bci toda', available: true },
+    // One from before usernames has none yet.
     { _id: 'a2', phone: '+639173333333', role: 'admin', toda: 'ITODA PITODA' },
     // A TODA that is not Indang's counts as none, as for their access.
     { _id: 'a3', phone: '+639174444444', role: 'admin', toda: 'Pilot TODA' },
     { _id: 'a4', phone: '+639175555555', role: 'admin' },
+    // A staff account needs no mobile number.
+    { _id: 'a5', username: 'no.number', role: 'admin', toda: 'ITODA' },
   ], new Set(['s1', 'a1']));
   assert.deepEqual(accounts, [
-    { key: 's1', id: '09171111111', name: 'Pilot Super', email: '', role: 'SUPERADMIN', status: 'Online', languageWarnings: 0 },
-    { key: 'a1', id: '09172222222', name: 'Toda Officer', email: 'officer@example.com', role: 'ADMIN', status: 'Online', languageWarnings: 0, toda: 'BCITODA' },
-    { key: 'a2', id: '09173333333', name: 'Admin', email: '', role: 'ADMIN', status: 'Offline', languageWarnings: 0, toda: 'ITODA' },
-    { key: 'a3', id: '09174444444', name: 'Admin', email: '', role: 'ADMIN', status: 'Offline', languageWarnings: 0, toda: '' },
-    { key: 'a4', id: '09175555555', name: 'Admin', email: '', role: 'ADMIN', status: 'Offline', languageWarnings: 0, toda: '' },
+    { key: 's1', id: '09171111111', name: 'Pilot Super', email: '', role: 'SUPERADMIN', status: 'Online', languageWarnings: 0, username: 'pilot.super' },
+    { key: 'a1', id: '09172222222', name: 'Toda Officer', email: 'officer@example.com', role: 'ADMIN', status: 'Online', languageWarnings: 0, toda: 'BCITODA', username: 'bci.officer' },
+    { key: 'a2', id: '09173333333', name: 'Admin', email: '', role: 'ADMIN', status: 'Offline', languageWarnings: 0, toda: 'ITODA', username: '' },
+    { key: 'a3', id: '09174444444', name: 'Admin', email: '', role: 'ADMIN', status: 'Offline', languageWarnings: 0, toda: '', username: '' },
+    { key: 'a4', id: '09175555555', name: 'Admin', email: '', role: 'ADMIN', status: 'Offline', languageWarnings: 0, toda: '', username: '' },
+    { key: 'a5', id: '', name: 'Admin', email: '', role: 'ADMIN', status: 'Offline', languageWarnings: 0, toda: 'ITODA', username: 'no.number' },
   ]);
+  // Passengers and drivers have no username.
+  const [rider] = buildAccounts([{ _id: 'p1', phone: '+639176666666', role: 'passenger', username: 'ignored' }], new Set());
+  assert.equal(Object.hasOwn(rider, 'username'), false);
 });
 
 test('God view lists every TODA with its drivers and their ratings, then the drivers of other TODAs', () => {

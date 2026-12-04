@@ -515,9 +515,10 @@ test('the app opens the admin screens as Admin of their TODA, or as Superadmin',
     '../services/api': { API_BASE_URL: 'https://api.test' },
   }).default;
   const cases = [
-    [{ role: 'admin', toda: 'BCITODA', firstName: 'Toda', lastName: 'Officer', phone: '+639170000002' }, { name: 'Toda Officer', adminId: '09170000002', role: 'Admin', toda: 'BCITODA' }],
-    [{ role: 'admin', firstName: 'New', lastName: 'Admin', phone: '+639170000003' }, { name: 'New Admin', adminId: '09170000003', role: 'Admin', toda: '' }],
-    [{ role: 'superadmin', toda: 'BCITODA', firstName: 'Pilot', lastName: 'Admin', phone: '+639170000001' }, { name: 'Pilot Admin', adminId: '09170000001', role: 'Superadmin', toda: null }],
+    // The ID shown is the username they log in with, never their number.
+    [{ role: 'admin', toda: 'BCITODA', firstName: 'Toda', lastName: 'Officer', phone: '+639170000002', username: 'bci.officer' }, { name: 'Toda Officer', adminId: 'bci.officer', role: 'Admin', toda: 'BCITODA' }],
+    [{ role: 'admin', firstName: 'New', lastName: 'Admin', phone: '+639170000003', username: '' }, { name: 'New Admin', adminId: '', role: 'Admin', toda: '' }],
+    [{ role: 'superadmin', toda: 'BCITODA', firstName: 'Pilot', lastName: 'Admin', username: 'pilot.admin' }, { name: 'Pilot Admin', adminId: 'pilot.admin', role: 'Superadmin', toda: null }],
   ];
   for (const [account, expected] of cases) {
     user = account;

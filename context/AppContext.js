@@ -14,6 +14,7 @@ import { canOpenOffline, getSessionExpiry, rideToSave, savedRide } from '../util
 import { ACTIVE_STATUSES, ASSIGNED_STATUSES, isFreshFix, mergeRide, toServerClock } from '../utils/rideState';
 import { markRead, mergeMessages, newClientId, pendingMessage } from '../utils/chatThread';
 import { isStaff } from '../utils/roles';
+import { loginCredentials } from '../utils/username';
 
 const Context = createContext(null);
 const TOKEN_KEY = 'indanggo.session';
@@ -86,14 +87,16 @@ export function AppProvider({ children }) {
   }, []);
   // Saves what the next start needs to open without internet. Called only with
   // a state the server just returned for the current token; refreshes every
-  // 15 s, so the file is rewritten only when the profile or fares change.
-  const persistSession = useCallback((sessionUser, settings) => {
-    const signature = JSON.stringify([sessionUser, settings]);
+  // 15 s, so the file is rewritten only when the profile, the fares, or the
+  // login's end change. The server moves that end on as the app is used
+  // (sessionExpiresAt, at most once a day), so it may open offline that long.
+  const persistSession = useCallback((sessionUser, settings, sessionExpiresAt) => {
+    const signature = JSON.stringify([sessionUser, settings, sessionExpiresAt]);
     if (persistedRef.current === signature) return;
     persistedRef.current = signature;
     const previous = readSessionCache(), verifiedAt = Date.now();
     const sameUser = previous?.user?.id === sessionUser.id;
-    expiresAtRef.current = getSessionExpiry({ loginExpiresAt: expiresAtRef.current, cachedExpiresAt: sameUser ? previous.expiresAt : undefined, verifiedAt });
+    expiresAtRef.current = getSessionExpiry({ loginExpiresAt: sessionExpiresAt ?? expiresAtRef.current, cachedExpiresAt: sameUser ? previous.expiresAt : undefined, verifiedAt });
     writeSessionCache({ ...(sameUser ? previous : {}), user: sessionUser, config: settings, expiresAt: expiresAtRef.current, verifiedAt });
   }, []);
   const request = useCallback(async (path, body, method) => {
@@ -126,7 +129,7 @@ export function AppProvider({ children }) {
       // old fares meanwhile.
       if (state.fareRevision && settings?.fares?.revision !== state.fareRevision) settings = await request('/config').catch(() => settings);
       if (requestToken === tokenRef.current && sequence === refreshSequence.current) {
-        configRef.current = settings; setConfig(settings); applyState(state, requestedAt); setError(null); persistSession(state.user, settings);
+        configRef.current = settings; setConfig(settings); applyState(state, requestedAt); setError(null); persistSession(state.user, settings, state.sessionExpiresAt);
       }
       return state;
     } catch (failure) { if (requestToken === tokenRef.current) setError(failure.message); }
@@ -152,7 +155,7 @@ export function AppProvider({ children }) {
       if (tokenRef.current !== saved) return;
       if (result) {
         const [state, settings] = result;
-        configRef.current = settings; applyState(state); setConfig(settings); setToken(saved); persistSession(state.user, settings);
+        configRef.current = settings; applyState(state); setConfig(settings); setToken(saved); persistSession(state.user, settings, state.sessionExpiresAt);
         return;
       }
       // configRef stays empty, so the first refresh online fetches current fares.
@@ -162,9 +165,10 @@ export function AppProvider({ children }) {
     finally { setLoading(false); }
   }, [request, applyState, persistSession]);
   useEffect(() => { restore(); }, [restore]);
-  const signIn = useCallback(async (phone, password) => {
+  // account: what the login field holds, a mobile number or a staff username.
+  const signIn = useCallback(async (account, password) => {
     const generation = ++sessionGeneration.current;
-    const result = await requestApi('/login', { body: { phone, password } });
+    const result = await requestApi('/login', { body: loginCredentials(account, password) });
     if (generation !== sessionGeneration.current) return;
     await SecureStore.setItemAsync(TOKEN_KEY, result.token);
     if (generation !== sessionGeneration.current) return;

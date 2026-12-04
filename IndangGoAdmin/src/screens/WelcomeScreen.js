@@ -53,7 +53,7 @@ export default function WelcomeScreen({ navigation }) {
         </View>
 
         <Text style={styles.adminIdText}>
-          Authorized access only. Admin ID: {admin.adminId}
+          Authorized access only. Username: {admin.adminId}
         </Text>
       </View>
 

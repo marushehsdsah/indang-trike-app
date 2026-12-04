@@ -6,7 +6,7 @@ const { fareDetails, quoteTrip } = require('../data/fares');
 const { resolveBookingRoute, createBookingPayload } = require('../utils/bookingRoute');
 const { ratingSummary } = require('../utils/rating');
 const { containsProfanity } = require('../utils/profanity');
-const { usesEmail } = require('../utils/roles');
+const { usesEmail, isStaff } = require('../utils/roles');
 const { DRIVER_DOCUMENTS, DOCUMENT_LABELS, DOCUMENT_MISSING, MAX_DOCUMENT_BYTES } = require('../utils/driverDocuments');
 
 class HttpError extends Error {
@@ -74,6 +74,8 @@ function publicUser(user) {
     // Staff are complete without an email, as they never have one.
     profileComplete: Boolean(user.firstName && user.lastName && (user.email || !usesEmail(user.role)) && (user.role !== 'driver' || (user.plate && user.toda && user.capacity))),
     ...(awaitingApproval(user) ? { pendingApproval: true } : {}),
+    // What a staff account logs in with (utils/username.js); '' until one is given.
+    ...(isStaff(user.role) ? { username: user.username || '' } : {}),
     // Only the TODA tester may pick another TODA in the profile, and cancel a
     // trip at any stage.
     ...(user.role === 'driver' && user.todaTester ? { todaChoices: TODA_NAMES, tester: true } : {}),
